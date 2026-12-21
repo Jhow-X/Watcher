@@ -1,0 +1,20 @@
+# dependências e builds
+node_modules/
+dist/
+app/build/
+app/.cache/
+
+# Python
+__pycache__/
+*.pyc
+
+# dados locais (apps vigiados, logs) do modo navegador
+motor/dados/
+*.log
+
+# testes locais
+teste_etw*
+
+# Windows
+Thumbs.db
+desktop.ini

@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Vigia — firewall de apps</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <!-- ============================== BARRA LATERAL -->
+  <aside class="side">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" class="b-escudo"/><path d="M6.8 11c1.4-2.4 3.2-3.6 5.2-3.6s3.8 1.2 5.2 3.6c-1.4 2.4-3.2 3.6-5.2 3.6S8.2 13.4 6.8 11Z" class="b-olho"/><circle cx="12" cy="11" r="2.3" class="b-pupila"/></svg>
+      <div><b>Vigia</b><span>firewall de apps</span></div>
+    </div>
+
+    <nav class="nav" aria-label="Seções">
+      <button data-page="apps" class="on" title="Apps (Ctrl+1)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
+        <span>Apps</span><em id="nav-n-apps" class="cnt"></em>
+      </button>
+      <button data-page="atividade" title="Atividade (Ctrl+2)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>
+        <span>Atividade</span><em id="badge" class="badge" hidden></em>
+      </button>
+      <button data-page="regras" title="Regras (Ctrl+3)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>Regras</span>
+      </button>
+      <button data-page="investigar" title="Investigar (Ctrl+4)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <span>Investigar</span>
+      </button>
+    </nav>
+
+    <div class="side-fim">
+      <div id="estado" class="estado" aria-live="polite">
+        <div class="estado-t"><i class="dot"></i><b>Conectando…</b></div>
+      </div>
+      <nav class="nav" aria-label="Configurações">
+        <button data-page="config" title="Configurações (Ctrl+,)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+          <span>Configurações</span>
+        </button>
+      </nav>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div id="aviso" class="aviso" hidden></div>
+
+    <!-- ============================== APPS -->
+    <section id="page-apps" class="page on" aria-labelledby="t-apps">
+      <header class="ph">
+        <div>
+          <h1 id="t-apps">Apps</h1>
+          <p>Escolha quais programas podem usar a internet e quais o Vigia deve vigiar.</p>
+        </div>
+        <button id="btn-add" class="btn primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar app</button>
+      </header>
+
+      <div class="toolbar">
+        <label class="busca">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="busca" type="search" placeholder="Buscar por nome, editora ou pasta" autocomplete="off" aria-label="Buscar apps">
+          <kbd title="Atalho">/</kbd>
+        </label>
+        <div class="seg" id="filtro" role="group" aria-label="Filtrar">
+          <button data-f="todos" class="on">Todos <em id="f-n-todos"></em></button>
+          <button data-f="vigiado">Vigiados <em id="f-n-vigiado"></em></button>
+          <button data-f="bloqueado">Bloqueados <em id="f-n-bloqueado"></em></button>
+        </div>
+        <span class="grow"></span>
+        <button id="btn-scan" class="btn ghost" title="Procurar apps instalados de novo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>Atualizar lista
+        </button>
+      </div>
+
+      <div id="apps-lista" class="lista" role="list"></div>
+    </section>
+
+    <!-- ============================== ATIVIDADE -->
+    <section id="page-atividade" class="page" aria-labelledby="t-atividade">
+      <header class="ph">
+        <div>
+          <h1 id="t-atividade">Atividade</h1>
+          <p>O que os apps vigiados abriram e com quem conversaram.</p>
+        </div>
+        <div class="ph-acoes">
+          <span id="modo" class="modo"></span>
+          <button id="btn-pausar" class="btn ghost" aria-pressed="false">Pausar</button>
+        </div>
+      </header>
+
+      <div class="bloco">
+        <div class="bloco-h">
+          <h2>Alertas</h2>
+          <label class="chk"><input type="checkbox" id="ver-info"> mostrar avisos de início de app</label>
+          <span class="grow"></span>
+          <button id="btn-limpar" class="btn ghost sm">Limpar alertas</button>
+        </div>
+        <div id="alertas" class="alertas"></div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-h"><h2>Apps vigiados</h2><span class="dica">quem cada um iniciou e onde conectou</span></div>
+        <div id="arvores" class="arvores"></div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-h wrap">
+          <h2>Conexões agora</h2>
+          <div class="seg sm" id="con-filtro" role="group" aria-label="Quais conexões">
+            <button data-c="marcadas" class="on">Dos apps vigiados</button>
+            <button data-c="internet">Internet</button>
+            <button data-c="todas">Todas</button>
+          </div>
+          <span id="con-count" class="dica"></span>
+          <span class="grow"></span>
+          <label class="busca sm">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+            <input id="busca-con" type="search" placeholder="Filtrar programa, IP ou site" autocomplete="off" aria-label="Filtrar conexões">
+          </label>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl" id="tbl-con">
+            <thead><tr><th>Programa</th><th>Quem iniciou</th><th>Destino</th><th>Estado</th><th><span class="sr">Ações</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== REGRAS -->
+    <section id="page-regras" class="page" aria-labelledby="t-regras">
+      <header class="ph">
+        <div>
+          <h1 id="t-regras">Regras</h1>
+          <p>Os bloqueios ficam no Firewall do Windows e continuam valendo com o Vigia fechado.</p>
+        </div>
+      </header>
+
+      <div class="bloco">
+        <div class="bloco-h"><h2>Bloqueios do Vigia</h2><span id="regras-n" class="dica"></span></div>
+        <div id="regras-vigia"></div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-h wrap">
+          <h2>Proteção extra</h2>
+          <span class="grow"></span>
+          <button id="btn-hard-baixo" class="btn ghost sm">Bloquear todas de risco baixo</button>
+        </div>
+        <p class="txt">Estes programas do próprio Windows são os mais usados pra <b>disfarçar</b> um acesso à internet: o app manda eles baixarem ou enviarem algo no lugar dele. Bloquear a internet deles fecha esse caminho pra <b>todos</b> os apps. Comece pelos de risco baixo, que quase nenhum programa legítimo usa.</p>
+        <div id="endurecimento" class="hard" role="list"></div>
+      </div>
+
+      <details class="bloco dobra">
+        <summary><h2>Outras regras de bloqueio do Windows</h2><span id="outras-count" class="dica"></span></summary>
+        <div id="regras-outras"></div>
+      </details>
+
+      <div class="bloco perigo">
+        <div>
+          <h2>Remover todos os bloqueios do Vigia</h2>
+          <p class="txt">Todos os apps bloqueados voltam a acessar a internet. As regras de outros programas não são tocadas.</p>
+        </div>
+        <button id="btn-rm-todas" class="btn danger-o">Remover todos</button>
+      </div>
+    </section>
+
+    <!-- ============================== INVESTIGAR -->
+    <section id="page-investigar" class="page" aria-labelledby="t-investigar">
+      <header class="ph">
+        <div>
+          <h1 id="t-investigar">Investigar</h1>
+          <p>Use o registro do próprio Windows pra ver o que aconteceu, inclusive com o Vigia fechado.</p>
+        </div>
+      </header>
+
+      <div class="bloco">
+        <div class="bloco-h wrap"><h2>Registro do Windows</h2><span id="aud-status" class="pills"></span></div>
+        <ul class="txt lista-txt">
+          <li>Com o registro ligado, o Windows anota <b>todo programa que abre</b> (com o comando usado) e <b>toda conexão, permitida ou bloqueada</b>.</li>
+          <li>Serve pra investigar o passado: o que um app fez ontem, ou quantas vezes um app bloqueado tentou sair.</li>
+          <li>Ocupa até 256 MB de disco. Desligue quando terminar de investigar.</li>
+        </ul>
+        <div class="linha-btn">
+          <button id="aud-ligar" class="btn primary">Ligar registro</button>
+          <button id="aud-desligar" class="btn ghost">Desligar</button>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-h wrap">
+          <h2>Analisar o registro</h2>
+          <span class="grow"></span>
+          <label class="dica" for="aud-min">Período</label>
+          <select id="aud-min"><option value="15">últimos 15 min</option><option value="30" selected>últimos 30 min</option><option value="60">última hora</option><option value="180">últimas 3 horas</option><option value="720">últimas 12 horas</option><option value="1440">últimas 24 horas</option></select>
+          <button id="aud-analisar" class="btn primary">Analisar</button>
+        </div>
+        <div id="aud-res"><p class="txt">Vigie um app, use ele normalmente e depois clique em <b>Analisar</b>.</p></div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-h"><h2>Downloads em segundo plano (BITS)</h2><span class="grow"></span><button id="bits-ver" class="btn ghost sm">Atualizar</button></div>
+        <p class="txt">O BITS é um serviço do Windows que baixa arquivos em segundo plano. Como o download roda dentro de um processo do sistema, um app pode usar isso pra baixar coisas sem aparecer como dono da conexão.</p>
+        <div id="bits"></div>
+      </div>
+    </section>
+
+    <!-- ============================== CONFIGURAÇÕES -->
+    <section id="page-config" class="page" aria-labelledby="t-config">
+      <header class="ph">
+        <div>
+          <h1 id="t-config">Configurações</h1>
+          <p>Como o Vigia se comporta no seu computador.</p>
+        </div>
+      </header>
+
+      <div class="bloco cfg so-app">
+        <h2>Ao fechar a janela</h2>
+        <div class="opcoes" role="radiogroup" aria-label="Ao fechar a janela">
+          <label class="opcao"><input type="radio" name="fechar" value="bandeja">
+            <span><b>Continuar vigiando na bandeja</b> <em class="tag">recomendado</em>
+              <small>O Vigia fica no ícone perto do relógio e avisa quando um app vigiado fizer algo suspeito.</small></span></label>
+          <label class="opcao"><input type="radio" name="fechar" value="sair">
+            <span><b>Sair do Vigia</b>
+              <small>Fecha tudo. Os bloqueios continuam valendo no firewall; só o monitor para.</small></span></label>
+        </div>
+      </div>
+
+      <div class="bloco cfg so-app">
+        <h2>Notificações</h2>
+        <div class="cfg-linha">
+          <span><b>Avisar com notificações do Windows</b><small>Quando chega um alerta e você não está olhando a tela de Atividade.</small></span>
+          <button class="switch" role="switch" id="cfg-notif" aria-checked="true" aria-label="Notificações"></button>
+        </div>
+        <div class="cfg-linha">
+          <span><b>Incluir alertas de atenção</b><small>Desligado, só os alertas graves viram notificação.</small></span>
+          <button class="switch" role="switch" id="cfg-medios" aria-checked="true" aria-label="Incluir alertas de atenção"></button>
+        </div>
+      </div>
+
+      <div class="bloco cfg so-app">
+        <h2>Aparência</h2>
+        <div class="seg" id="cfg-tema" role="radiogroup" aria-label="Tema">
+          <button data-t="sistema" role="radio">Igual ao Windows</button>
+          <button data-t="escuro" role="radio">Escuro</button>
+          <button data-t="claro" role="radio">Claro</button>
+        </div>
+      </div>
+
+      <div class="bloco cfg so-web">
+        <h2>Usando pelo navegador</h2>
+        <p class="txt">Ao fechar a janela, notificações e aparência só podem ser configurados no app de Windows (Vigia.exe).</p>
+      </div>
+
+      <div class="bloco cfg">
+        <h2>Monitor</h2>
+        <dl class="dl" id="cfg-monitor"></dl>
+      </div>
+
+      <div class="bloco cfg">
+        <h2>Sobre</h2>
+        <dl class="dl" id="cfg-sobre"></dl>
+        <div class="linha-btn">
+          <button id="btn-dados" class="btn ghost so-app">Abrir pasta de dados</button>
+          <button id="btn-sair" class="btn ghost">Sair do Vigia</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============================== PAINEL DE DETALHES DO APP -->
+<div id="painel-fundo" class="fundo" hidden></div>
+<aside id="painel" class="painel" role="dialog" aria-modal="true" aria-labelledby="painel-nome" hidden></aside>
+
+<!-- ============================== ADICIONAR APP -->
+<div id="add-fundo" class="fundo" hidden></div>
+<div id="add" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-t" hidden>
+  <header><h2 id="add-t">Adicionar app</h2><button class="x" data-fechar aria-label="Fechar">×</button></header>
+  <p class="txt">Pra programas que não apareceram na lista, como apps portáteis e jogos baixados.</p>
+  <div id="add-soltar" class="soltar-area">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>
+    <b class="so-app">Arraste o .exe (ou a pasta) do app pra cá</b>
+    <span class="dica so-app">ou</span>
+    <div class="linha-btn">
+      <button id="add-file" class="btn ghost">Escolher .exe</button>
+      <button id="add-folder" class="btn ghost">Escolher pasta</button>
+    </div>
+  </div>
+  <label class="campo">Caminho
+    <input id="add-path" placeholder="C:\Jogos\MeuApp\app.exe" autocomplete="off" spellcheck="false">
+  </label>
+  <label class="chk grande"><input type="checkbox" id="add-vigiar" checked>
+    <span><b>Começar a vigiar agora</b><small>Você vê na hora o que ele abrir e com quem conversar.</small></span></label>
+  <p class="dica">Um .exe vale só pra aquele programa (e o que ele iniciar). Uma pasta vale pra todos os .exe dentro dela.</p>
+  <footer><button class="btn ghost" data-fechar>Cancelar</button><button id="add-ok" class="btn primary">Adicionar</button></footer>
+</div>
+
+<div id="soltar" class="soltar" hidden><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Solte pra adicionar e vigiar</div></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
