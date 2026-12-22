@@ -18,22 +18,48 @@
     </div>
 
     <nav class="nav" aria-label="Seções">
-      <button data-page="apps" class="on" title="Apps (Ctrl+1)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
-        <span>Apps</span><em id="nav-n-apps" class="cnt"></em>
-      </button>
-      <button data-page="atividade" title="Atividade (Ctrl+2)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>
-        <span>Atividade</span><em id="badge" class="badge" hidden></em>
-      </button>
-      <button data-page="regras" title="Regras (Ctrl+3)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
-        <span>Regras</span>
-      </button>
-      <button data-page="investigar" title="Investigar (Ctrl+4)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-        <span>Investigar</span>
-      </button>
+      <div class="grupo" data-grupo="rede">
+        <button class="grupo-t" aria-expanded="true" aria-controls="g-rede"><span>Rede</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="grupo-itens" id="g-rede">
+          <button data-page="apps" class="on" title="Apps (Ctrl+1)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
+            <span>Apps</span><em id="nav-n-apps" class="cnt"></em>
+          </button>
+          <button data-page="atividade" title="Atividade (Ctrl+2)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>
+            <span>Atividade</span><em id="badge" class="badge" hidden></em>
+          </button>
+          <button data-page="regras" title="Regras (Ctrl+3)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>Regras</span>
+          </button>
+          <button data-page="investigar" title="Investigar (Ctrl+4)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+            <span>Investigar</span>
+          </button>
+        </div>
+      </div>
+      <div class="grupo" data-grupo="logs">
+        <button class="grupo-t" aria-expanded="true" aria-controls="g-logs"><span>Logs</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="grupo-itens" id="g-logs">
+          <button data-page="logs" data-aba="resumo" title="Resumo dos travamentos (Ctrl+5)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></svg>
+            <span>Resumo</span><em id="nav-n-logs" class="badge" hidden></em>
+          </button>
+          <button data-page="logs" data-aba="eventos" title="Eventos do Windows (Ctrl+6)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1.1"/><circle cx="4.8" cy="12" r="1.1"/><circle cx="4.8" cy="17.5" r="1.1"/></svg>
+            <span>Eventos</span><em id="nav-n-eventos" class="cnt"></em>
+          </button>
+          <button data-page="logs" data-aba="historico" title="Histórico de travamentos (Ctrl+7)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4.5v3.5h3.5"/><path d="M12 8v4.2l2.8 1.8"/></svg>
+            <span>Histórico</span>
+          </button>
+          <button data-page="logs" data-aba="pc" title="Este computador (Ctrl+8)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="11" rx="1.6"/><path d="M9 19.5h6M12 15.5v4"/></svg>
+            <span>Este computador</span>
+          </button>
+        </div>
+      </div>
     </nav>
 
     <div class="side-fim">
@@ -212,6 +238,85 @@
       </div>
     </section>
 
+    <!-- ============================== LOGS DO SISTEMA -->
+    <section id="page-logs" class="page" aria-labelledby="t-logs">
+      <header class="ph">
+        <div>
+          <p class="kicker">Logs do sistema</p>
+          <h1 id="t-logs">Resumo</h1>
+          <p id="logs-sub">O que o Windows anotou sobre travamentos e erros, resumido.</p>
+        </div>
+        <div class="ph-acoes">
+          <label class="sr" for="logs-dias">Período</label>
+          <select id="logs-dias" title="Período">
+            <option value="1">últimas 24 horas</option><option value="3">últimos 3 dias</option>
+            <option value="7" selected>últimos 7 dias</option><option value="14">últimos 14 dias</option>
+            <option value="30">últimos 30 dias</option>
+          </select>
+          <button id="logs-atualizar" class="btn ghost" title="Ler os logs de novo">Atualizar</button>
+          <button id="logs-relatorio" class="btn primary" disabled>Copiar relatório</button>
+        </div>
+      </header>
+
+      <div id="logs-estado"></div>
+
+      <div id="logs-corpo" hidden>
+        <!-- Resumo -->
+        <div class="aba-painel" data-painel="resumo">
+          <div id="logs-veredito" class="veredito"></div>
+          <div id="logs-kpis" class="kpis" role="group" aria-label="Resumo do período"></div>
+          <div class="bloco">
+            <div class="bloco-h"><h2>Problemas por dia</h2><span class="grow"></span>
+              <span class="legenda"><i class="q-bad"></i>grave <i class="q-warn"></i>atenção</span></div>
+            <div id="logs-grafico" class="grafico" role="group" aria-label="Problemas por dia"></div>
+            <p class="dica">Clique num dia pra ver o que aconteceu nele.</p>
+          </div>
+          <div class="bloco">
+            <div class="bloco-h"><h2>O que parece estar acontecendo</h2></div>
+            <p class="dica sob">Pistas automáticas: dizem o que costuma causar cada problema, não o que causou com certeza.</p>
+            <div id="logs-pistas" class="pistas"></div>
+          </div>
+        </div>
+
+        <!-- Eventos -->
+        <div class="aba-painel" data-painel="eventos" hidden>
+          <div class="filtros">
+            <div id="logs-chips" class="chips" role="group" aria-label="Tipo de evento"></div>
+            <div class="filtros-l2">
+              <label class="sr" for="logs-nivel">Gravidade</label>
+              <select id="logs-nivel" title="Gravidade">
+                <option value="">qualquer gravidade</option>
+                <option value="erro">só críticos e erros</option>
+                <option value="aviso">só avisos</option>
+                <option value="info">só informação</option>
+              </select>
+              <span id="logs-dia-chip"></span>
+              <label class="busca sm">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+                <input id="logs-busca" type="search" placeholder="Buscar (app, driver, código…)" autocomplete="off" aria-label="Buscar nos eventos">
+              </label>
+              <span class="grow"></span>
+              <span id="logs-n" class="dica" aria-live="polite"></span>
+              <button id="logs-limpar" class="btn ghost sm" hidden>Limpar filtros</button>
+            </div>
+          </div>
+          <div id="logs-lista" class="evs"></div>
+          <div class="linha-btn centro-btn"><button id="logs-mais" class="btn ghost sm" hidden>Mostrar mais</button></div>
+        </div>
+
+        <!-- Histórico -->
+        <div class="aba-painel" data-painel="historico" hidden>
+          <p class="dica hist-intro">Os arquivos ficam no PC por meses: mostram travamentos de antes do período escolhido também.</p>
+          <div id="logs-hist"></div>
+        </div>
+
+        <!-- Este computador -->
+        <div class="aba-painel" data-painel="pc" hidden>
+          <div id="logs-pc" class="pc-grade"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- ============================== CONFIGURAÇÕES -->
     <section id="page-config" class="page" aria-labelledby="t-config">
       <header class="ph">
@@ -279,6 +384,25 @@
 <!-- ============================== PAINEL DE DETALHES DO APP -->
 <div id="painel-fundo" class="fundo" hidden></div>
 <aside id="painel" class="painel" role="dialog" aria-modal="true" aria-labelledby="painel-nome" hidden></aside>
+
+<!-- ============================== RELATÓRIO DE TRAVAMENTOS -->
+<div id="rel-fundo" class="fundo" hidden></div>
+<div id="rel" class="modal" role="dialog" aria-modal="true" aria-labelledby="rel-t" hidden>
+  <header><h2 id="rel-t">Relatório de travamentos</h2><button class="x" data-fechar aria-label="Fechar">×</button></header>
+  <p class="txt">Um texto com o resumo, as pistas, os dados do PC e os eventos importantes do período, pronto pra colar
+    numa conversa com um assistente de IA ou mandar pra um técnico.</p>
+  <label class="campo">O que está acontecendo? (opcional, ajuda muito quem for analisar)
+    <textarea id="rel-desc" rows="3" maxlength="4000" placeholder="Ex.: o PC reinicia sozinho quando eu jogo; a tela fica preta e o som trava antes."></textarea>
+  </label>
+  <label class="chk grande"><input type="checkbox" id="rel-anon" checked>
+    <span><b>Esconder meu nome de usuário e o nome do computador</b><small>Troca por &lt;usuário&gt; e &lt;computador&gt; no texto.</small></span></label>
+  <p id="rel-info" class="dica"></p>
+  <footer>
+    <button class="btn ghost" data-fechar>Cancelar</button>
+    <button id="rel-salvar" class="btn ghost">Salvar arquivo…</button>
+    <button id="rel-copiar" class="btn primary">Copiar relatório</button>
+  </footer>
+</div>
 
 <!-- ============================== ADICIONAR APP -->
 <div id="add-fundo" class="fundo" hidden></div>

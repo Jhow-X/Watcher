@@ -10,6 +10,11 @@ por eles.
   conectou na internet, ou um processo fingiu ser filho de outro.
 - **Bloqueios de verdade:** as regras ficam no Firewall do Windows (grupo **Vigia**) e continuam
   valendo com o Vigia fechado.
+- **Logs do sistema:** junta num lugar só o que o Windows anota sobre travamentos (telas azuis,
+  reinícios sem aviso, erros de hardware, driver de vídeo, disco, apps que fecharam), explica cada
+  um em português, mostra o histórico de travamentos dos últimos meses e gera um **relatório**
+  (o botão **Copiar relatório**, que pode esconder seu nome de usuário e o nome do PC) pra colar
+  numa conversa com um assistente de IA ou mandar pra um técnico. Só lê: não muda nada no Windows.
 
 É um app de Windows (`Vigia.exe`, feito com Electron) com um motor em Python que usa só a
 biblioteca padrão, o PowerShell e a API do Windows.
@@ -48,15 +53,21 @@ que mexe no firewall) roda como administrador; a janela não.
 
 ## Como usar
 
+O menu é dividido em grupos (**Rede** e **Logs**) que abrem e fecham; o Vigia lembra quais ficaram fechados.
+
 | Tela | Pra quê |
 |---|---|
 | **Apps** | Lista os apps instalados com o interruptor de **Internet** e o botão **Vigiar**. Clique num app pra ver os `.exe` dele e bloquear só alguns. **Adicionar app** (ou arrastar um `.exe` pra janela) serve pra apps que não aparecem na lista, como portáteis e jogos baixados. |
 | **Atividade** | Alertas, a árvore do que cada app vigiado abriu, e as conexões abertas agora com **quem iniciou** cada processo. |
 | **Regras** | Os bloqueios do Vigia e a **proteção extra**: bloquear a internet das ferramentas do Windows mais usadas pra disfarçar acesso (`curl`, `certutil`, `mshta`…). |
 | **Investigar** | Liga o registro de Segurança do próprio Windows pra ver o que aconteceu no passado (inclusive com o Vigia fechado) e lista os downloads do BITS. |
+| **Logs → Resumo** | O veredito do período (24 h a 30 dias), os números por tipo de problema, um gráfico de problemas por dia e as pistas do que costuma causar cada um. Cada número, dia ou pista leva aos eventos certos. |
+| **Logs → Eventos** | Os eventos do Windows com filtros: tipo (com a contagem de cada um), gravidade, dia e busca. Eventos repetidos viram uma linha só; clique pra ver o que fazer e a mensagem original. |
+| **Logs → Histórico** | Os arquivos que o Windows guarda a cada travamento (telas azuis e travamentos do driver de vídeo), agrupados por problema, com um gráfico por mês. Precisa de admin. |
+| **Logs → Este computador** | Windows, placa-mãe, BIOS, processador, memória, vídeo (com a versão do driver) e a saúde dos discos. |
 | **Configurações** | O que acontece ao fechar a janela (**continuar na bandeja** ou **sair**), notificações, tema claro/escuro. |
 
-Atalhos: `/` busca, `Ctrl+1…4` troca de tela, `Ctrl+,` abre as configurações, `Esc` fecha painéis.
+Atalhos: `/` busca, `Ctrl+1…8` troca de tela, `Ctrl+,` abre as configurações, `Esc` fecha painéis.
 
 > Um app que se atualiza pode ganhar `.exe` novos (o Discord cria uma pasta `app-x.y.z` a cada
 > versão). Ele aparece como **Parcial**: ligue o interruptor de novo pra bloquear os novos.
@@ -161,6 +172,7 @@ motor/                 motor em Python (só biblioteca padrão)
   vigia/dados.py       pasta protegida dos dados do motor (C:\ProgramData\Vigia)
   vigia/apps.py        scanner de apps instalados
   vigia/audit.py       registro de Segurança do Windows (eventos 4688/5156/5157)
+  vigia/sistema.py     logs do sistema: travamentos, telas azuis, dados do PC e o relatório
   vigia/server.py      servidor HTTP local e API
 web/                   interface (HTML/CSS/JS, sem dependências)
 scripts/

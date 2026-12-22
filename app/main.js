@@ -12,7 +12,7 @@
 // como administrador. Usar o Python instalado pelo usuário (pasta dele) deixaria qualquer
 // programa trocar um arquivo do Python e virar administrador na próxima vez que o Vigia abrir.
 
-const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, nativeImage, nativeTheme, Notification, session, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, clipboard, dialog, ipcMain, nativeImage, nativeTheme, Notification, session, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -42,7 +42,7 @@ let motorAdminAtivo = false;
 
 // ------------------------------------------------------------------ preferências (Configurações)
 
-const PREFS_PADRAO = { fecharParaBandeja: true, notificacoes: true, notificarMedios: true, tema: 'sistema' };
+const PREFS_PADRAO = { fecharParaBandeja: true, notificacoes: true, notificarMedios: true, tema: 'sistema', menuFechado: '' };
 const TEMAS = { sistema: 'system', escuro: 'dark', claro: 'light' };
 const arquivoPrefs = () => path.join(app.getPath('userData'), 'preferencias.json');
 
@@ -61,6 +61,7 @@ function salvarPrefs(novas) {
     if (novas && typeof novas[k] === typeof padrao) p[k] = novas[k];
   }
   if (!TEMAS[p.tema]) p.tema = PREFS_PADRAO.tema;
+  p.menuFechado = p.menuFechado.split(',').filter((g) => /^[a-z]{1,20}$/.test(g)).slice(0, 10).join(',');
   prefs = p;
   const tmp = arquivoPrefs() + '.tmp';
   fs.mkdirSync(path.dirname(tmp), { recursive: true });
@@ -351,6 +352,25 @@ ipcMain.handle('vigia:icone', async (e, arquivo) => {
   } catch { /* sem ícone */ }
   icones.set(arquivo, url);
   return url;
+});
+// Relatório de travamentos: copiar pra área de transferência ou salvar onde a pessoa escolher.
+const MAX_TEXTO = 5 * 1024 * 1024;
+ipcMain.handle('vigia:copiar', (e, texto) => {
+  if (!daPagina(e) || typeof texto !== 'string' || texto.length > MAX_TEXTO) return false;
+  clipboard.writeText(texto);
+  return true;
+});
+ipcMain.handle('vigia:salvar-texto', async (e, nome, texto) => {
+  if (!daPagina(e) || typeof texto !== 'string' || texto.length > MAX_TEXTO) return null;
+  const limpo = (typeof nome === 'string' ? nome : '').replace(/[^\w.-]/g, '').slice(0, 80) || 'relatorio.md';
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Salvar relatório',
+    defaultPath: path.join(app.getPath('documents'), limpo),
+    filters: [{ name: 'Texto (Markdown)', extensions: ['md'] }, { name: 'Texto', extensions: ['txt'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, texto, 'utf8');
+  return r.filePath;
 });
 ipcMain.on('vigia:mostrar-arquivo', (e, arquivo) => {
   if (daPagina(e) && typeof arquivo === 'string' && LOCAL.test(arquivo) && fs.existsSync(arquivo)) {

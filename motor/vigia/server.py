@@ -22,7 +22,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import VERSAO, apps, audit, dados, firewall, ps, winapi
+from . import VERSAO, apps, audit, dados, firewall, ps, sistema, winapi
 from .config import Config
 from .monitor import Monitor
 from .util import PROGRAM_DATA, PROGRAM_FILES, WINDIR, caminho_local, norm, under
@@ -100,6 +100,8 @@ class Vigia:
         self.pasta = pasta
         self.cfg = Config(pasta, importar_de)
         self.confirmacao = Confirmacao()
+        self._sis_lock = threading.Lock()
+        self._sis_cache = {}
         self.monitor = Monitor(tempo_real=True)  # sem admin o ETW recusa e ele volta ao modo periódico
         self._sync_watch()
         self.monitor.start()
@@ -334,6 +336,18 @@ class Vigia:
         self.cfg.set("vigiados", [v for v in self.cfg.get("vigiados") if v["id"] != wid])
         self._sync_watch()
 
+    # ------------------------------------------------------------ logs do sistema
+
+    def logs_sistema(self, dias, forcar=False):
+        """Travamentos e erros do Windows (só leitura). Guarda o resultado por 2 min: ler o log é lento."""
+        with self._sis_lock:  # uma leitura por vez
+            c = self._sis_cache.get(dias)
+            if c and not forcar and time.time() - c[0] < 120:
+                return c[1]
+            d = sistema.coletar(dias, self.admin)
+            self._sis_cache = {dias: (time.time(), d)}
+            return d
+
     # ------------------------------------------------------------ status
 
     def status(self):
@@ -433,7 +447,21 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
         "/api/auditoria": lambda q, body: audit.status(),
         "/api/auditoria/analisar": lambda q, body: _analyze(q),
         "/api/bits": lambda q, body: audit.bits_jobs(),
+        "/api/sistema": lambda q, body: state.logs_sistema(_dias(q.get("dias")), q.get("atualizar") == "1"),
     }
+
+    def _dias(v):
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            return 7
+        return n if n in (1, 3, 7, 14, 30) else 7
+
+    def _relatorio(body):
+        desc = body.get("descricao")
+        desc = desc[:4000] if isinstance(desc, str) else ""
+        dados = state.logs_sistema(_dias(body.get("dias")))
+        return {"texto": sistema.relatorio(dados, desc, body.get("anonimo") is not False, VERSAO)}
 
     def _analyze(q):
         if not state.admin:
@@ -483,6 +511,7 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
         "/api/alertas/limpar": lambda body: state.monitor.clear_alerts() or {"ok": True},
         "/api/auditoria/ligar": lambda body: _audit_toggle(True),
         "/api/auditoria/desligar": lambda body: _audit_toggle(False),
+        "/api/sistema/relatorio": lambda body: _relatorio(b(body)),
         "/api/encerrar": lambda body: _shutdown(),
     }
 

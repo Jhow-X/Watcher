@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('vigiaNative', {
   info: () => ipcRenderer.invoke('vigia:info'),
   icone: (arquivo) => ipcRenderer.invoke('vigia:icone', arquivo),
   mostrarArquivo: (arquivo) => ipcRenderer.send('vigia:mostrar-arquivo', arquivo),
+  // Relatório de travamentos.
+  copiar: (texto) => ipcRenderer.invoke('vigia:copiar', texto),
+  salvarTexto: (nome, texto) => ipcRenderer.invoke('vigia:salvar-texto', nome, texto),
   // Mensagens da tela de carregamento.
   aoCarregar: (fn) => ipcRenderer.on('vigia:carregando', (_e, msg) => fn(String(msg))),
 });
