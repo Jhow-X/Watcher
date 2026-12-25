@@ -4,8 +4,10 @@
 // A janela (Electron/Chromium) roda SEM admin. Só o motor (Python, que mexe no
 // firewall) é elevado, com o pedido normal do Windows (UAC). O motor fica
 // escutando em 127.0.0.1 numa porta aleatória e se encerra sozinho quando este
-// app fecha. Por padrão, fechar a janela só esconde o app na bandeja (o monitor
-// continua); dá pra mudar isso em Configurações.
+// app fecha. Por padrão, fechar a janela deixa o app na bandeja (o monitor continua);
+// dá pra mudar isso em Configurações. Na bandeja a janela é fechada de verdade (a parte
+// do Chromium que desenha a tela ocupa ~200 MB): quem mostra as notificações é este
+// processo, perguntando ao motor o que tem de novo a cada 3 s.
 //
 // Instalado, o motor roda com o Python que vem DENTRO do app (resources/backend/python),
 // em C:\Program Files: o usuário comum não consegue alterar nenhum arquivo que roda
@@ -16,6 +18,7 @@ const { app, BrowserWindow, Tray, Menu, clipboard, dialog, ipcMain, nativeImage,
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+const http = require('http');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 
@@ -39,10 +42,25 @@ let motor = null; // processo do motor quando roda sem admin
 let saindo = false;
 let avisouBandeja = false;
 let motorAdminAtivo = false;
+let token = null;        // sessão com o motor (este processo pareia e entrega pra página)
+let paginaAtual = '';
+let paginaPendente = null; // página pra abrir quando a janela carregar (clique numa notificação)
+let novidades = { i: '', a: null, n: 0 };
+let timerNovidades = null;
 
 // ------------------------------------------------------------------ preferências (Configurações)
 
-const PREFS_PADRAO = { fecharParaBandeja: true, notificacoes: true, notificarMedios: true, tema: 'sistema', menuFechado: '' };
+const PREFS_PADRAO = {
+  fecharParaBandeja: true, notificacoes: true, notificarMedios: true, tema: 'sistema', menuFechado: '',
+  // Avisos do PC (notificação do Windows)
+  avisoDisco: true, avisoSsd: true, avisoDispositivo: true, avisoInternet: true, avisoDesligamento: true, avisoTarefa: true,
+  mcp: false, // deixar assistentes de IA (MCP) consultarem o Vigia
+};
+const AVISO_PREF = { disco: 'avisoDisco', ssd: 'avisoSsd', dispositivo: 'avisoDispositivo', internet: 'avisoInternet',
+  desligamento: 'avisoDesligamento', tarefa: 'avisoTarefa' };
+// Páginas que uma notificação pode abrir
+const PAGINAS = new Set(['inicio', 'apps', 'atividade', 'regras', 'investigar', 'portas', 'conexao', 'logs', 'manut',
+  'drivers', 'armaz', 'pc', 'privacidade', 'config']);
 const TEMAS = { sistema: 'system', escuro: 'dark', claro: 'light' };
 const arquivoPrefs = () => path.join(app.getPath('userData'), 'preferencias.json');
 
@@ -158,6 +176,9 @@ function motorComum(pythonw, args) {
 
 // pedirAdmin: pede o UAC. perguntar: se negar, oferece modo leitura / tentar de novo / sair.
 async function iniciarMotor({ pedirAdmin = !SEM_ADMIN, perguntar = true } = {}) {
+  // Um mcp.json que sobrou (o app fechou à força) aponta pra uma porta que outro programa pode
+  // ocupar: some antes de o motor abrir, e volta com a porta e o token novos depois do pareamento.
+  apagarMcp();
   const pythonw = acharPython();
   if (!pythonw) {
     await dialog.showMessageBox({
@@ -205,7 +226,118 @@ async function iniciarMotor({ pedirAdmin = !SEM_ADMIN, perguntar = true } = {}) 
     return null;
   }
   origin = `http://127.0.0.1:${porta}`;
-  return `${origin}/#p=${codigo}`;
+  try {
+    token = (await pedirMotor('/api/pair', { codigo })).token;
+  } catch {
+    token = null;
+  }
+  if (!token) return `${origin}/#p=${codigo}`; // a página tenta parear sozinha
+  iniciarNovidades();
+  atualizarMcp();
+  return `${origin}/`;
+}
+
+// Chamada à API do motor a partir deste processo (sem passar pela página).
+function pedirMotor(caminho, corpo) {
+  return new Promise((resolve, reject) => {
+    const dados = corpo === undefined ? null : Buffer.from(JSON.stringify(corpo));
+    const headers = {};
+    if (token) headers['X-Vigia-Token'] = token;
+    if (dados) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = dados.length; }
+    const req = http.request(origin + caminho, { method: dados ? 'POST' : 'GET', headers, timeout: 10000 }, (res) => {
+      const partes = [];
+      let n = 0;
+      res.on('data', (c) => { n += c.length; if (n <= 2 * 1024 * 1024) partes.push(c); });
+      res.on('end', () => {
+        try {
+          const j = JSON.parse(Buffer.concat(partes).toString('utf8'));
+          if (res.statusCode === 200) resolve(j); else reject(new Error(j.erro || String(res.statusCode)));
+        } catch (e) { reject(e); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('tempo esgotado')));
+    req.on('error', reject);
+    if (dados) req.write(dados);
+    req.end();
+  });
+}
+
+// ------------------------------------------------------------------ assistente de IA (MCP)
+// Com a opção ligada, o motor dá um token próprio pro assistente: só consulta e poucas ações, e
+// bloquear ou liberar sempre pede um "Sim" na janela protegida do motor. Este processo grava a
+// porta e esse token em %APPDATA%\Vigia\mcp.json (pasta do seu usuário), de onde o servidor MCP
+// (resources\backend\motor\vigia_mcp.py) lê. Desligada, o token é revogado e o arquivo apagado.
+// O token muda toda vez que o motor liga.
+const arquivoMcp = () => path.join(app.getPath('userData'), 'mcp.json');
+const PYTHON_CONSOLE = path.join(BACKEND, 'python', 'python.exe');
+const SCRIPT_MCP = path.join(BACKEND, 'motor', 'vigia_mcp.py');
+
+function apagarMcp() {
+  try { fs.unlinkSync(arquivoMcp()); } catch { /* já não existia */ }
+}
+
+let mcpVez = 0; // só a chamada mais recente vale (ligar e desligar rápido não deixa arquivo pra trás)
+async function atualizarMcp() {
+  const vez = ++mcpVez;
+  if (!token) { apagarMcp(); return; }
+  try {
+    if (prefs.mcp) {
+      const r = await pedirMotor('/api/mcp/token', {});
+      if (vez !== mcpVez) return;
+      const tmp = arquivoMcp() + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ porta: Number(new URL(origin).port), token: r.token, versao: app.getVersion() }));
+      fs.renameSync(tmp, arquivoMcp());
+    } else {
+      apagarMcp();
+      await pedirMotor('/api/mcp/revogar', {}).catch(() => {});
+    }
+  } catch { /* motor reiniciando: na próxima vez que ele ligar, grava de novo */ }
+}
+
+// O comando do servidor MCP (stdio), pra cadastrar no assistente (mostrado em Configurações).
+function infoMcp() {
+  const py = app.isPackaged ? PYTHON_CONSOLE : 'python';
+  return { ligado: !!prefs.mcp, arquivo: arquivoMcp(), comando: `"${py}" -I "${SCRIPT_MCP}"` };
+}
+
+// ------------------------------------------------------------------ notificações (sem depender da janela)
+
+function iniciarNovidades() {
+  novidades = { i: '', a: null, n: 0 };
+  clearInterval(timerNovidades);
+  timerNovidades = setInterval(verNovidades, 3000);
+  verNovidades();
+}
+
+let verificando = false;
+async function verNovidades() {
+  if (verificando || !token || saindo) return;
+  verificando = true;
+  try {
+    const q = `?i=${encodeURIComponent(novidades.i)}&a=${novidades.a ?? ''}&n=${novidades.n}`;
+    const r = await pedirMotor('/api/novidades' + q);
+    const primeira = r.instancia !== novidades.i; // primeira vez (ou o motor reiniciou): só marca onde está
+    novidades = { i: r.instancia, a: r.a, n: r.n };
+    if (primeira || !prefs.notificacoes) return;
+    const olhando = !!win && win.isVisible() && win.isFocused();
+    const al = (r.alertas || []).filter((a) => a.sev === 'alta' || (a.sev === 'media' && prefs.notificarMedios));
+    if (al.length && !(olhando && paginaAtual === 'atividade')) {
+      const a = al[al.length - 1];
+      const tipo = String(a.cat || (a.sev === 'alta' ? 'alerta grave' : 'atenção')).slice(0, 60);
+      notificar(al.length > 1 ? `Vigia: ${al.length} alertas novos` : `Vigia: ${tipo}`,
+        String(a.msg || ''), { page: 'atividade' });
+    }
+    for (const v of (r.avisos || []).slice(-3)) {
+      if (prefs[AVISO_PREF[v.tipo]] === false) continue;
+      if (olhando) {
+        win.webContents.send('vigia:aviso', { titulo: String(v.titulo || '').slice(0, 120), corpo: String(v.corpo || '').slice(0, 300), ir: alvoDe(v.ir) });
+        continue;
+      }
+      notificar(String(v.titulo || 'Vigia').slice(0, 120), String(v.corpo || '').slice(0, 300), v.ir);
+    }
+  } catch { /* motor ocupado ou reiniciando: tenta de novo em 3 s */ } finally {
+    verificando = false;
+  }
 }
 
 // ------------------------------------------------------------------ janela e bandeja
@@ -222,7 +354,8 @@ function criarJanela() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
-      backgroundThrottling: false, // o monitor segue avisando com a janela escondida
+      // Minimizada, a página dorme (document.hidden): quem avisa é este processo, não a janela.
+      backgroundThrottling: true,
     },
   });
   win.removeMenu();
@@ -233,45 +366,78 @@ function criarJanela() {
   win.once('ready-to-show', () => { if (!CAPTURA) win.show(); });
   win.on('close', (e) => {
     if (saindo) return;
-    e.preventDefault();
-    if (!prefs.fecharParaBandeja) { sair(); return; }
-    win.hide();
+    if (!prefs.fecharParaBandeja) { e.preventDefault(); sair(); return; }
+    // Fecha a janela de verdade (libera a memória da tela); o app segue na bandeja.
     if (!avisouBandeja) {
       avisouBandeja = true;
       notificar('O Vigia continua vigiando', 'Ele fica no ícone perto do relógio. Pra fechar de vez: botão direito → Sair.');
     }
   });
+  win.on('closed', () => { win = null; paginaAtual = ''; });
 }
 
-function mostrar() {
-  if (!win) return;
+// Só páginas que existem (o pedido vem de uma notificação ou do motor).
+function alvoDe(ir) {
+  if (!ir || typeof ir !== 'object' || !PAGINAS.has(ir.page)) return null;
+  return { page: ir.page, aba: typeof ir.aba === 'string' && /^[a-z]{1,20}$/.test(ir.aba) ? ir.aba : '' };
+}
+
+function abrirPaginaNaJanela(ir) {
+  const alvo = alvoDe(ir);
+  if (!alvo) return;
+  if (win && !win.webContents.isLoading() && paginaAtual) win.webContents.send('vigia:abrir', alvo);
+  else paginaPendente = alvo;
+}
+
+function mostrar(ir) {
+  if (!win) {
+    if (!origin) return;
+    criarJanela();
+    paginaPendente = alvoDe(ir);
+    win.loadURL(token ? `${origin}/` : `${origin}/#sem-sessao`);
+    return;
+  }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+  if (ir) abrirPaginaNaJanela(ir);
 }
 
-function sair() {
+async function sair() {
+  if (saindo) return;
   saindo = true;
-  pararMotorComum();
-  app.quit(); // o motor elevado percebe que o app fechou e sai sozinho
+  clearInterval(timerNovidades);
+  apagarMcp();
+  await pararMotorComum();
+  app.quit(); // o motor elevado percebe que o app fechou e sai sozinho (gravando o que falta)
 }
 
-function pararMotorComum() {
-  if (motor && !motor.killed) motor.kill();
+// Pede pro motor sem admin sair direito (grava o histórico da conexão e o da câmera); se não
+// responder em 2 s, encerra o processo.
+async function pararMotorComum() {
+  const m = motor;
   motor = null;
+  if (!m || m.exitCode !== null || m.killed) return;
+  const saiu = new Promise((r) => m.once('exit', r));
+  if (token) await pedirMotor('/api/encerrar', {}).catch(() => {});
+  await Promise.race([saiu, new Promise((r) => setTimeout(r, 2000))]);
+  if (m.exitCode === null && !m.killed) m.kill();
 }
 
 // Modo leitura -> pede admin e troca o motor sem fechar o app.
 async function reiniciarComoAdmin() {
   if (motorAdminAtivo || SEM_ADMIN) return { ok: motorAdminAtivo };
-  pararMotorComum();
+  clearInterval(timerNovidades);
+  apagarMcp();
+  await pararMotorComum();
+  token = null;
   await win.loadFile(path.join(__dirname, 'carregando.html'));
   let url = await iniciarMotor({ pedirAdmin: true, perguntar: false });
   if (!motorAdminAtivo) { // negou o pedido: volta pro modo leitura
     url = url || await iniciarMotor({ pedirAdmin: false });
   }
   if (!url) { sair(); return { ok: false }; }
-  await win.loadURL(url);
+  if (win) await win.loadURL(url);
   return { ok: motorAdminAtivo };
 }
 
@@ -279,17 +445,17 @@ function criarBandeja() {
   tray = new Tray(nativeImage.createFromPath(ICON));
   tray.setToolTip('Vigia — firewall de apps');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Abrir o Vigia', click: mostrar },
+    { label: 'Abrir o Vigia', click: () => mostrar() },
     { type: 'separator' },
     { label: 'Sair (para o monitor; os bloqueios continuam)', click: sair },
   ]));
-  tray.on('click', mostrar);
+  tray.on('click', () => mostrar());
 }
 
-function notificar(titulo, corpo) {
+function notificar(titulo, corpo, ir) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title: titulo, body: corpo, icon: ICON });
-  n.on('click', mostrar);
+  n.on('click', () => mostrar(ir));
   n.show();
 }
 
@@ -329,9 +495,25 @@ ipcMain.on('vigia:notificar', (e, d) => {
   if (daPagina(e) && d) notificar(String(d.titulo || 'Vigia').slice(0, 120), String(d.corpo || '').slice(0, 300));
 });
 ipcMain.on('vigia:mostrar', (e) => { if (daPagina(e)) mostrar(); });
+// A sessão com o motor: quem pareou foi este processo (a janela pode fechar e abrir de novo).
+ipcMain.handle('vigia:sessao', (e) => (daPagina(e) ? token : null));
+ipcMain.on('vigia:pagina', (e, p) => { if (daPagina(e)) paginaAtual = String(p || '').slice(0, 20); });
+ipcMain.handle('vigia:pagina-inicial', (e) => {
+  if (!daPagina(e)) return null;
+  const p = paginaPendente;
+  paginaPendente = null;
+  return p;
+});
 ipcMain.on('vigia:sair', (e) => { if (daPagina(e)) sair(); });
 ipcMain.handle('vigia:prefs', (e) => (daPagina(e) ? prefs : null));
-ipcMain.handle('vigia:prefs-salvar', (e, novas) => (daPagina(e) ? salvarPrefs(novas) : null));
+ipcMain.handle('vigia:prefs-salvar', (e, novas) => {
+  if (!daPagina(e)) return null;
+  const mcpAntes = prefs.mcp;
+  const p = salvarPrefs(novas);
+  if (p.mcp !== mcpAntes) atualizarMcp();
+  return p;
+});
+ipcMain.handle('vigia:mcp', (e) => (daPagina(e) ? infoMcp() : null));
 ipcMain.handle('vigia:admin', (e) => (daPagina(e) ? reiniciarComoAdmin() : null));
 ipcMain.handle('vigia:info', (e) => (daPagina(e) ? {
   versao: app.getVersion(), dados: app.getPath('userData'), electron: process.versions.electron,
@@ -353,7 +535,7 @@ ipcMain.handle('vigia:icone', async (e, arquivo) => {
   icones.set(arquivo, url);
   return url;
 });
-// Relatório de travamentos: copiar pra área de transferência ou salvar onde a pessoa escolher.
+// Relatórios (travamentos, atividade de rede): copiar pra área de transferência ou salvar onde a pessoa escolher.
 const MAX_TEXTO = 5 * 1024 * 1024;
 ipcMain.handle('vigia:copiar', (e, texto) => {
   if (!daPagina(e) || typeof texto !== 'string' || texto.length > MAX_TEXTO) return false;
@@ -363,10 +545,13 @@ ipcMain.handle('vigia:copiar', (e, texto) => {
 ipcMain.handle('vigia:salvar-texto', async (e, nome, texto) => {
   if (!daPagina(e) || typeof texto !== 'string' || texto.length > MAX_TEXTO) return null;
   const limpo = (typeof nome === 'string' ? nome : '').replace(/[^\w.-]/g, '').slice(0, 80) || 'relatorio.md';
+  const csv = limpo.toLowerCase().endsWith('.csv');
   const r = await dialog.showSaveDialog(win, {
     title: 'Salvar relatório',
     defaultPath: path.join(app.getPath('documents'), limpo),
-    filters: [{ name: 'Texto (Markdown)', extensions: ['md'] }, { name: 'Texto', extensions: ['txt'] }],
+    filters: csv
+      ? [{ name: 'Planilha (CSV)', extensions: ['csv'] }, { name: 'Texto', extensions: ['txt'] }]
+      : [{ name: 'Texto (Markdown)', extensions: ['md'] }, { name: 'Texto', extensions: ['txt'] }],
   });
   if (r.canceled || !r.filePath) return null;
   fs.writeFileSync(r.filePath, texto, 'utf8');
@@ -412,7 +597,7 @@ app.whenReady().then(async () => {
   await win.loadFile(path.join(__dirname, 'carregando.html'));
   const url = await iniciarMotor();
   if (!url) { sair(); return; }
-  await win.loadURL(url);
+  if (win) await win.loadURL(url); // fechou a janela enquanto o motor abria: fica só na bandeja
   if (CAPTURA) capturarESair();
 });
 

@@ -1,7 +1,7 @@
 {
   "name": "vigia",
   "productName": "Vigia",
-  "version": "0.5.0",
+  "version": "0.8.0",
   "description": "Vigia — firewall de apps para Windows",
   "main": "main.js",
   "license": "Apache-2.0",

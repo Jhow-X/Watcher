@@ -88,7 +88,7 @@ def serve(port, code, admin, open_first, can_open, code_hash=None):
     srv, sessions, state = make_server(port, admin, first_code=code, pasta=pasta, importar_de=importar,
                                        first_hash=code_hash)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    winapi.ao_fechar_console(state.monitor.stop)  # fecha a sessão de eventos do Windows junto
+    winapi.ao_fechar_console(state.encerrar)  # fecha a sessão de eventos do Windows junto
     winapi.titulo_console(f"Vigia {VERSAO} - servidor {'(admin)' if admin else '(modo leitura)'}")
     print(f"\n  Vigia {VERSAO} rodando em http://127.0.0.1:{port}", flush=True)
     print("  " + ("Administrador: sim (pode bloquear)" if admin else "Modo leitura: sem admin, não bloqueia nada"))
@@ -133,7 +133,7 @@ def serve_app(port, code_hash, parent_pid, pasta_usuario):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if parent_pid:
         winapi.wait_process(parent_pid)  # bloqueia até o app fechar
-        state.monitor.stop()  # fecha a sessão de eventos do Windows
+        state.encerrar()  # fecha a sessão de eventos do Windows e grava o histórico da conexão
         os._exit(0)
     while True:
         time.sleep(3600)

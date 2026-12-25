@@ -46,7 +46,10 @@ async function pythonEmbutido(destino) {
   const q = (s) => "'" + s.replace(/'/g, "''") + "'";
   execFileSync(ps, ['-NoProfile', '-NonInteractive', '-Command',
     `Expand-Archive -LiteralPath ${q(zip)} -DestinationPath ${q(destino)} -Force`], { stdio: 'inherit' });
-  if (!fs.existsSync(path.join(destino, 'pythonw.exe'))) throw new Error('pythonw.exe não veio no zip do Python.');
+  // pythonw.exe roda o motor; python.exe (console) roda o servidor MCP, que conversa pelo stdin/stdout.
+  for (const exe of ['pythonw.exe', 'python.exe']) {
+    if (!fs.existsSync(path.join(destino, exe))) throw new Error(exe + ' não veio no zip do Python.');
+  }
   console.log(`Python ${PYTHON.versao} embutido (SHA-256 conferido).`);
 }
 

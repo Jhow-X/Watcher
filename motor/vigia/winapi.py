@@ -435,3 +435,258 @@ def audit_query(guids):
         return {g: p[i].AuditingInformation for i, g in enumerate(guids)}
     finally:
         advapi32.AuditFree(p)
+
+
+# ---------------------------------------------------------------- rede: ping, rota e DNS
+
+class _IP_OPTION_INFORMATION(ctypes.Structure):
+    _fields_ = [("Ttl", ctypes.c_ubyte), ("Tos", ctypes.c_ubyte), ("Flags", ctypes.c_ubyte),
+                ("OptionsSize", ctypes.c_ubyte), ("OptionsData", ctypes.c_void_p)]
+
+
+class _ICMP_ECHO_REPLY(ctypes.Structure):
+    _fields_ = [("Address", wintypes.ULONG), ("Status", wintypes.ULONG), ("RoundTripTime", wintypes.ULONG),
+                ("DataSize", wintypes.USHORT), ("Reserved", wintypes.USHORT), ("Data", ctypes.c_void_p),
+                ("Options", _IP_OPTION_INFORMATION)]
+
+
+class _MIB_IPFORWARDROW(ctypes.Structure):
+    _fields_ = [(n, wintypes.DWORD) for n in (
+        "dwForwardDest", "dwForwardMask", "dwForwardPolicy", "dwForwardNextHop", "dwForwardIfIndex",
+        "dwForwardType", "dwForwardProto", "dwForwardAge", "dwForwardNextHopAS", "dwForwardMetric1",
+        "dwForwardMetric2", "dwForwardMetric3", "dwForwardMetric4", "dwForwardMetric5")]
+
+
+iphlpapi.IcmpCreateFile.restype = wintypes.HANDLE
+iphlpapi.IcmpCloseHandle.argtypes = [wintypes.HANDLE]
+iphlpapi.IcmpCloseHandle.restype = wintypes.BOOL
+iphlpapi.IcmpSendEcho.argtypes = [wintypes.HANDLE, wintypes.ULONG, ctypes.c_void_p, wintypes.WORD,
+                                  ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD]
+iphlpapi.IcmpSendEcho.restype = wintypes.DWORD
+iphlpapi.GetBestRoute.argtypes = [wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(_MIB_IPFORWARDROW)]
+iphlpapi.GetBestRoute.restype = wintypes.DWORD
+
+
+def ping(ip, timeout_ms=1000):
+    """Tempo de resposta em ms (0 = menos de 1 ms) ou None se não respondeu. Não precisa de admin."""
+    try:
+        destino = struct.unpack("<I", socket.inet_aton(ip))[0]
+    except OSError:
+        return None
+    h = iphlpapi.IcmpCreateFile()
+    if not h or h == INVALID_HANDLE_VALUE:
+        return None
+    try:
+        dados = b"abcdefghijklmnopqrstuvwabcdefghi"  # o mesmo conteúdo do ping do Windows
+        tam = ctypes.sizeof(_ICMP_ECHO_REPLY) + len(dados) + 8
+        buf = ctypes.create_string_buffer(tam)
+        n = iphlpapi.IcmpSendEcho(h, destino, dados, len(dados), None, buf, tam, int(timeout_ms))
+        if not n:
+            return None
+        r = _ICMP_ECHO_REPLY.from_buffer(buf)
+        return int(r.RoundTripTime) if r.Status == 0 else None
+    finally:
+        iphlpapi.IcmpCloseHandle(h)
+
+
+def gateway(destino="1.1.1.1"):
+    """(ip do roteador ou '' se o destino está na própria rede, código de erro). Erro != 0: sem rota."""
+    row = _MIB_IPFORWARDROW()
+    d = struct.unpack("<I", socket.inet_aton(destino))[0]
+    rc = iphlpapi.GetBestRoute(d, 0, ctypes.byref(row))
+    if rc:
+        return None, rc
+    nh = row.dwForwardNextHop
+    return (socket.inet_ntoa(struct.pack("<I", nh)) if nh else ""), 0
+
+
+dnsapi = ctypes.WinDLL("dnsapi", use_last_error=True)
+dnsapi.DnsQuery_W.argtypes = [wintypes.LPCWSTR, wintypes.WORD, wintypes.DWORD, ctypes.c_void_p,
+                              ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+dnsapi.DnsQuery_W.restype = ctypes.c_long
+dnsapi.DnsRecordListFree.argtypes = [ctypes.c_void_p, ctypes.c_int]
+dnsapi.DnsRecordListFree.restype = None
+
+
+def dns_ok(nome="www.microsoft.com"):
+    """O servidor de DNS respondeu (sem usar o cache do Windows)? Devolve o código do Windows (0 = ok)."""
+    res = ctypes.c_void_p()
+    st = dnsapi.DnsQuery_W(nome, 1, 0x8 | 0x40, None, ctypes.byref(res), None)  # A, sem cache, sem hosts
+    if res.value:
+        dnsapi.DnsRecordListFree(res, 1)
+    return st & 0xFFFFFFFF
+
+
+# ---------------------------------------------------------------- usuário e discos
+
+class _SID_AND_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", wintypes.DWORD)]
+
+
+advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                         ctypes.POINTER(wintypes.DWORD)]
+advapi32.GetTokenInformation.restype = wintypes.BOOL
+advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+kernel32.LocalFree.restype = ctypes.c_void_p
+
+
+def sid_usuario():
+    """SID (texto) do usuário dono deste processo."""
+    tok = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x8, ctypes.byref(tok)):  # TOKEN_QUERY
+        return None
+    try:
+        n = wintypes.DWORD(0)
+        advapi32.GetTokenInformation(tok, 1, None, 0, ctypes.byref(n))  # TokenUser
+        buf = ctypes.create_string_buffer(n.value or 256)
+        if not advapi32.GetTokenInformation(tok, 1, buf, len(buf), ctypes.byref(n)):
+            return None
+        sa = _SID_AND_ATTRIBUTES.from_buffer(buf)
+        txt = ctypes.c_void_p()
+        if not advapi32.ConvertSidToStringSidW(sa.Sid, ctypes.byref(txt)):
+            return None
+        try:
+            return ctypes.wstring_at(txt.value)
+        finally:
+            kernel32.LocalFree(txt)
+    finally:
+        kernel32.CloseHandle(tok)
+
+
+kernel32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+kernel32.GetDriveTypeW.restype = wintypes.UINT
+kernel32.GetOEMCP.restype = wintypes.UINT
+
+
+def unidades_fixas():
+    """Letras dos discos internos deste PC (C:, D:...), sem pendrive, rede ou CD."""
+    return [f"{l}:" for l in "CDEFGHIJKLMNOPQRSTUVWXYZ" if kernel32.GetDriveTypeW(f"{l}:\\") == 3]
+
+
+kernel32.GetDiskFreeSpaceExW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_ulonglong),
+                                         ctypes.POINTER(ctypes.c_ulonglong), ctypes.POINTER(ctypes.c_ulonglong)]
+kernel32.GetDiskFreeSpaceExW.restype = wintypes.BOOL
+
+
+def espaco_disco(unidade):
+    """(total, livre) em bytes de um disco, ou None. Sem PowerShell: é instantâneo."""
+    livre, total, _livre_todos = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
+    if not kernel32.GetDiskFreeSpaceExW(unidade.rstrip("\\") + "\\", ctypes.byref(livre), ctypes.byref(total),
+                                        ctypes.byref(_livre_todos)):
+        return None
+    return total.value, _livre_todos.value
+
+
+kernel32.GetFirmwareType.argtypes = [ctypes.POINTER(wintypes.DWORD)]
+kernel32.GetFirmwareType.restype = wintypes.BOOL
+
+
+def tipo_firmware():
+    """'UEFI', 'BIOS' (legado) ou None."""
+    t = wintypes.DWORD()
+    if not kernel32.GetFirmwareType(ctypes.byref(t)):
+        return None
+    return {1: "BIOS", 2: "UEFI"}.get(t.value)
+
+
+def codepage_oem():
+    return f"cp{kernel32.GetOEMCP()}"
+
+
+# A Lixeira NÃO é esvaziada pelas funções do Explorer (SHEmptyRecycleBin/SHQueryRecycleBin): elas
+# carregam extensões do Explorer, que qualquer programa do usuário pode registrar (HKCU), e isso
+# rodaria código dele dentro do motor de administrador. Veja armazenamento._lixeiras.
+
+
+# ---------------------------------------------------------------- apagar arquivos com segurança
+# O motor roda como administrador. Apagar o conteúdo de uma pasta que um programa comum consegue
+# mexer (como as pastas temporárias) é perigoso: o programa pode trocar uma subpasta por uma
+# junção apontando pra C:\Windows e o motor apagaria arquivos do sistema. Por isso cada item é
+# aberto sem seguir junções/links, e só é apagado se o caminho real dele (perguntado ao Windows
+# pelo próprio identificador aberto) continua dentro da pasta que se quer limpar.
+
+GENERIC_DELETE, FILE_READ_ATTRIBUTES, SYNCHRONIZE = 0x10000, 0x80, 0x100000
+OPEN_EXISTING = 3
+FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT = 0x02000000, 0x00200000
+ATTR_DIR, ATTR_REPARSE = 0x10, 0x400
+
+
+class _BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+    _fields_ = [("dwFileAttributes", wintypes.DWORD), ("ftCreationTime", wintypes.FILETIME),
+                ("ftLastAccessTime", wintypes.FILETIME), ("ftLastWriteTime", wintypes.FILETIME),
+                ("dwVolumeSerialNumber", wintypes.DWORD), ("nFileSizeHigh", wintypes.DWORD),
+                ("nFileSizeLow", wintypes.DWORD), ("nNumberOfLinks", wintypes.DWORD),
+                ("nFileIndexHigh", wintypes.DWORD), ("nFileIndexLow", wintypes.DWORD)]
+
+
+kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                 wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+kernel32.CreateFileW.restype = wintypes.HANDLE
+kernel32.GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.POINTER(_BY_HANDLE_FILE_INFORMATION)]
+kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+kernel32.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+kernel32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+kernel32.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
+
+
+def _ft(ft):
+    return filetime_to_unix((ft.dwHighDateTime << 32) | ft.dwLowDateTime) or 0
+
+
+class Item:
+    """Um arquivo ou pasta aberto sem seguir junções. Use com `with`."""
+
+    def __init__(self, caminho):
+        self.h = kernel32.CreateFileW("\\\\?\\" + caminho, GENERIC_DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                                      0x7, None, OPEN_EXISTING,
+                                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None)
+        if not self.h or self.h == INVALID_HANDLE_VALUE:
+            self.h = None
+            raise ctypes.WinError(ctypes.get_last_error())
+        info = _BY_HANDLE_FILE_INFORMATION()
+        if not kernel32.GetFileInformationByHandle(self.h, ctypes.byref(info)):
+            self.fechar()
+            raise ctypes.WinError(ctypes.get_last_error())
+        self.atributos = info.dwFileAttributes
+        self.tamanho = (info.nFileSizeHigh << 32) | info.nFileSizeLow
+        self.modificado = max(_ft(info.ftLastWriteTime), _ft(info.ftCreationTime))
+
+    @property
+    def pasta(self):
+        return bool(self.atributos & ATTR_DIR)
+
+    @property
+    def atalho(self):
+        return bool(self.atributos & ATTR_REPARSE)
+
+    def caminho_real(self):
+        buf = ctypes.create_unicode_buffer(1100)
+        n = kernel32.GetFinalPathNameByHandleW(self.h, buf, 1100, 0)
+        if not n or n >= 1100:
+            return None
+        p = buf.value
+        if p.startswith("\\\\?\\UNC\\"):
+            return None
+        return p[4:] if p.startswith("\\\\?\\") else p
+
+    def apagar(self):
+        """Marca pra apagar (some quando o último identificador fechar). Pasta só se estiver vazia."""
+        flags = ctypes.c_ulong(0x1 | 0x2 | 0x10)  # apagar, semântica POSIX, ignorar "somente leitura"
+        if kernel32.SetFileInformationByHandle(self.h, 21, ctypes.byref(flags), 4):  # FileDispositionInfoEx
+            return True
+        sim = ctypes.c_ubyte(1)
+        return bool(kernel32.SetFileInformationByHandle(self.h, 4, ctypes.byref(sim), 1))  # FileDispositionInfo
+
+    def fechar(self):
+        if self.h:
+            kernel32.CloseHandle(self.h)
+            self.h = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.fechar()

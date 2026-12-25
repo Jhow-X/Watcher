@@ -10,7 +10,7 @@ import threading
 
 from .util import caminho_local
 
-PADRAO = {"vigiados": [], "manuais": []}
+PADRAO = {"vigiados": [], "manuais": [], "conexao_desligada": False}
 
 
 def _texto(v, n=200):
@@ -32,6 +32,7 @@ def limpar(lido):
         c = caminho_local(m.get("caminho")) if isinstance(m, dict) else None
         if c:
             out["manuais"].append({"caminho": c, "nome": _texto(m.get("nome"))})
+    out["conexao_desligada"] = lido.get("conexao_desligada") is True
     return out
 
 

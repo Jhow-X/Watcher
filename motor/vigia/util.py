@@ -14,6 +14,29 @@ def norm(path):
     return os.path.normcase(os.path.normpath(p))
 
 
+def norm_disco(path):
+    """Como norm(), mas SEM expandir %VARIÁVEIS%: pra caminhos que vêm do disco (um nome de arquivo
+    pode ter %...% no meio, e expandir faria o caminho parecer estar em outro lugar)."""
+    if not path:
+        return ""
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
+def texto_curto(s, n=80):
+    """Texto de fora (nome de driver, de arquivo...) pra mostrar numa janela do motor: sem quebras
+    de linha nem caracteres de controle (não dá pra fingir linhas a mais) e com tamanho limitado."""
+    s = re.sub(r"[\x00-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]", " ", str(s or ""))
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def tamanho_txt(b):
+    b = b or 0
+    for lim, suf in ((1024 ** 3, "GB"), (1024 ** 2, "MB"), (1024, "KB")):
+        if b >= lim:
+            return f"{b / lim:.1f} {suf}".replace(".", ",")
+    return f"{b} bytes"
+
+
 def under(path_norm, folder_norm):
     """path_norm é igual a folder_norm ou está dentro dela (os dois já normalizados)."""
     if not path_norm or not folder_norm:
@@ -106,7 +129,9 @@ def caminho_local(p):
 
     Recusa caminhos de rede (\\\\servidor\\pasta e unidades mapeadas): o motor elevado
     tocar num caminho de rede faz o Windows se autenticar naquele servidor."""
-    if not isinstance(p, str) or "\0" in p or len(p) > 1000:
+    # Caractere de controle (quebra de linha, tab...) não existe em caminho do Windows: recusar
+    # impede que um "caminho" finja linhas a mais nas janelas de confirmação do motor.
+    if not isinstance(p, str) or len(p) > 1000 or re.search(r"[\x00-\x1f\x7f]", p):
         return None
     p = os.path.expandvars(p.strip().strip('"'))
     if not _LOCAL.match(p):

@@ -24,14 +24,18 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
-from . import winapi
-from .util import BROWSERS, LOLBINS, QUIET_CHILDREN, ip_kind, norm, under
+from . import gravidade, winapi
+from .util import LOLBINS, ip_kind, norm, under
 
 TICK = 1.0                # modo periódico: intervalo da verificação completa
 RT_CONEXOES = 2.0         # tempo real: tabela de conexões (lista "agora" e UDP)
 RT_CONFERENCIA = 30.0     # tempo real: conferência completa dos processos
 ACTIVE = {"ESTABLISHED", "SYN_SENT", "SYN_RCVD", "CLOSE_WAIT", "FIN_WAIT1", "FIN_WAIT2", "LAST_ACK", "CLOSING"}
 SEGUNDO_FT = 10_000_000   # 1 s em unidades de FILETIME (100 ns)
+
+
+def _end(ip, porta):
+    return f"[{ip}]:{porta}" if ip and ":" in ip else f"{ip}:{porta}"
 
 
 class Proc:
@@ -91,6 +95,9 @@ class Monitor:
         self.alive = {}
         self.watch = []
         self.alerts = deque(maxlen=400)
+        self.inicio = time.time()  # desde quando a memória do monitor vale (pra exportação)
+        self.bloqueados = frozenset()  # .exe com bloqueio de saída no firewall (o servidor atualiza)
+        self._bloq_app = {}            # id do app vigiado -> está bloqueado? (cache)
         self._alert_keys = set()
         self._seq = 0
         self.conns = []
@@ -360,9 +367,23 @@ class Monitor:
 
     # ------------------------------------------------------------ vigilância
 
+    def set_bloqueados(self, caminhos):
+        """Os .exe (normalizados) que o firewall bloqueia na saída. Decide se um alerta é grave."""
+        with self.lock:
+            self.bloqueados = frozenset(caminhos)
+            self._bloq_app = {}
+
+    def _bloqueado(self, wid):
+        """O app vigiado tem algum .exe bloqueado? Aí um programa aberto por ele na internet fura o bloqueio."""
+        if wid not in self._bloq_app:
+            alvos = next((w["alvos"] for w in self.watch if w["id"] == wid), [])
+            self._bloq_app[wid] = any(under(b, a) for a in alvos for b in self.bloqueados)
+        return self._bloq_app[wid]
+
     def set_watch(self, items):
         """items: [{'id','nome','alvos':[caminhos]}] — alvo pode ser pasta ou .exe."""
         with self.lock:
+            self._bloq_app = {}
             self.watch = [{"id": w["id"], "nome": w["nome"], "alvos": [norm(a) for a in w["alvos"] if a]}
                           for w in items]
             for p in sorted(self.procs.values(), key=lambda p: (p.ctime or 0, p.first)):
@@ -408,24 +429,23 @@ class Monitor:
                 self._alert_child(p)
 
     def _alert_child(self, p):
-        n = p.name.lower()
         w = self._wname(p.watch)
         par = self.procs.get(p.parent) if p.parent else None
         if p.disfarce:
             self._alert("alta", "disfarce",
-                        f"{w}: {par.name if par else 'o app'} criou {p.name} fingindo que o pai é {p.disfarce}. "
-                        "Isso é uma técnica pra esconder quem iniciou o programa.", p, ("disfarce", p.key))
+                        f"{w}: {par.name if par else 'o app'} criou {p.name} fingindo que o pai é {p.disfarce}",
+                        p, ("disfarce", p.key))
             return
-        if n in QUIET_CHILDREN:
+        r = gravidade.filho(p.name, p.path, self._bloqueado(p.watch))
+        if r is None:
             return
-        if n in LOLBINS:
-            sev, msg = "alta", f"{w} iniciou {p.name} — ferramenta do Windows que pode acessar a rede no lugar dele"
-        elif n in BROWSERS:
-            sev, msg = "media", (f"{w} abriu o navegador ({p.name}). O acesso pode sair por uma janela "
-                                 "do navegador que já estava aberta, fora da árvore do app.")
-        else:
-            sev, msg = "media", f"{w} iniciou um programa de fora da pasta dele: {p.name}"
-        self._alert(sev, "filho", msg, p, ("filho", p.key))
+        sev, cat = r
+        msg = {
+            "ferramenta": f"{w} abriu {p.name}, ferramenta do Windows que sabe baixar ou rodar código",
+            "temporaria": f"{w} abriu {p.name}, da pasta temporária ou de Downloads",
+            "navegador": f"{w} abriu o navegador ({p.name})",
+        }.get(cat, f"{w} abriu {p.name} (de fora da pasta dele)")
+        self._alert(sev, cat, msg, p, ("filho", p.key))
 
     def _flags(self, p, proto, kind, st):
         flags = []
@@ -443,20 +463,23 @@ class Monitor:
             return flags
         w = self._wname(p.watch) if p.watch else None
         if externo:
-            rk = (ra, rp)
-            novo = rk not in p.remotes
-            p.remotes.setdefault(rk, [now, now])[1] = now
-            if novo and "derivado" in flags:
-                self._alert("alta", "conexao",
-                            f"{w}: {p.name} (iniciado pelo app) conectou em {ra}:{rp}", p,
-                            ("conn", k, ra, rp), remoto=(ra, rp))
-            elif novo and "ferramenta" in flags:
-                self._alert("media", "ferramenta", f"{p.name} (ferramenta do Windows) conectou em {ra}:{rp}",
-                            p, ("ferr", k, ra, rp), remoto=(ra, rp))
+            p.remotes.setdefault((ra, rp), [now, now])[1] = now
+            # Um alerta por processo e categoria (o resto dos endereços fica na árvore). Se o app for
+            # bloqueado depois, a categoria muda pra "furou" e sai um alerta novo.
+            if "derivado" in flags:
+                sev, cat = gravidade.conexao(p.name, p.path, self._bloqueado(p.watch))
+                msg = (f"{w} está bloqueado, mas {p.name} (aberto por ele) conectou em {_end(ra, rp)}"
+                       if cat == "furou" else f"{w}: {p.name} (aberto pelo app) conectou em {_end(ra, rp)}")
+                self._alert(sev, cat, msg, p, ("conn", k, cat), remoto=(ra, rp))
+            elif "ferramenta" in flags:
+                r = gravidade.ferramenta_solta(p.name)
+                if r:
+                    self._alert(r[0], r[1], f"{p.name} (ferramenta do Windows) conectou em {_end(ra, rp)}",
+                                p, ("ferr", k), remoto=(ra, rp))
         elif proto == "UDP" and "derivado" in flags and not p.udp:
             p.udp = True
-            self._alert("media", "udp", f"{w}: {p.name} (iniciado pelo app) abriu uma porta UDP ({lp})",
-                        p, ("udp", k))
+            sev, cat = gravidade.udp(self._bloqueado(p.watch))
+            self._alert(sev, cat, f"{w}: {p.name} (aberto pelo app) abriu uma porta UDP ({lp})", p, ("udp", k))
         return flags
 
     def _conns(self, rows, now):
@@ -477,7 +500,8 @@ class Monitor:
         self._alert_keys.add(key)
         self._seq += 1
         self.alerts.append({
-            "id": self._seq, "t": time.time(), "sev": sev, "tipo": tipo, "msg": msg,
+            "id": self._seq, "t": time.time(), "sev": sev, "tipo": tipo,
+            "cat": gravidade.CATEGORIAS.get(tipo, (tipo, ""))[0], "msg": msg,
             "pid": p.pid, "nome": p.name, "caminho": p.path, "cmd": p.cmd,
             "cadeia": self._chain(p), "vigia": self._wname(p.watch) if p.watch else None,
             "remoto": {"ip": remoto[0], "porta": remoto[1]} if remoto else None,
@@ -513,20 +537,21 @@ class Monitor:
                 return None
             return [{"pid": c["pid"], "caminho": c["caminho"] or c["nome"]} for c in self._chain(p)]
 
-    def _node(self, p, wid, budget, depth=0):
+    def _node(self, p, wid, budget, depth=0, max_rem=12):
         budget[0] -= 1
         kids = []
         if depth < 12 and budget[0] > 0:
             for c in p.children:
                 cp = self.procs.get(c)
                 if cp is not None and cp.watch == wid and budget[0] > 0:
-                    kids.append(self._node(cp, wid, budget, depth + 1))
-        rem = sorted(p.remotes.items(), key=lambda kv: -kv[1][1])[:12]
+                    kids.append(self._node(cp, wid, budget, depth + 1, max_rem))
+        rem = sorted(p.remotes.items(), key=lambda kv: -kv[1][1])[:max_rem]
         return {
             "pid": p.pid, "nome": p.name, "caminho": p.path, "cmd": p.cmd, "vivo": p.alive,
             "inicio": p.first, "fim": None if p.alive else p.last, "derivado": p.depth > 0,
             "disfarce": p.disfarce, "n_remotos": len(p.remotes),
-            "remotos": [{"ip": ip, "porta": port, "host": self.dns.get(ip), "ult": v[1]} for (ip, port), v in rem],
+            "remotos": [{"ip": ip, "porta": port, "host": self.dns.get(ip), "prim": v[0], "ult": v[1]}
+                        for (ip, port), v in rem],
             "filhos": kids,
         }
 
@@ -539,7 +564,9 @@ class Monitor:
             "perdidos": e.perdidos() if e is not None and e.ativa else None,
         }
 
-    def snapshot(self):
+    def snapshot(self, completo=False):
+        """O que a tela Atividade mostra. completo=True (exportação): sem os cortes que deixam a tela leve."""
+        n_raizes, n_nos, n_rem = (200, 3000, 500) if completo else (30, 400, 12)
         with self.lock:
             conns = []
             for proto, la, lp, ra, rp, st, pid, k, kind, flags in self.conns:
@@ -559,13 +586,15 @@ class Monitor:
             for w in self.watch:
                 nodes = [p for p in self.procs.values() if p.watch == w["id"]]
                 keys = {p.key for p in nodes}
-                roots = sorted((p for p in nodes if p.parent not in keys), key=lambda p: p.first)[-30:]
-                budget = [400]
+                roots = sorted((p for p in nodes if p.parent not in keys), key=lambda p: p.first)[-n_raizes:]
+                budget = [n_nos]
                 arvores.append({
-                    "id": w["id"], "nome": w["nome"], "alvos": w["alvos"],
+                    "id": w["id"], "nome": w["nome"], "alvos": w["alvos"], "bloqueado": self._bloqueado(w["id"]),
                     "vivos": sum(1 for p in nodes if p.alive),
                     "derivados": sum(1 for p in nodes if p.depth > 0),
-                    "raizes": [self._node(r, w["id"], budget) for r in roots],
+                    "derivados_vivos": sum(1 for p in nodes if p.depth > 0 and p.alive),
+                    "fechados": sum(1 for p in nodes if not p.alive),
+                    "raizes": [self._node(r, w["id"], budget, 0, n_rem) for r in roots],
                 })
             return {
                 "conexoes": conns,
@@ -575,7 +604,21 @@ class Monitor:
                 "ticks": self.ticks,
                 "erro": self.erro,
                 "modo": self.modo,
+                "motivo": self.modo_motivo,
+                "inicio": self.inicio,
+                "categorias": {k: list(v) for k, v in gravidade.CATEGORIAS.items()},
             }
+
+    def alertas_desde(self, desde):
+        """Só os alertas novos, pra notificação (o app pergunta a cada 3 s: tem que ser leve).
+        desde=None: devolve só o número do último."""
+        with self.lock:
+            ultimo = self._seq
+            if desde is None or not isinstance(desde, int):
+                return {"ultimo": ultimo, "novos": []}
+            novos = [{"id": a["id"], "t": a["t"], "sev": a["sev"], "cat": a.get("cat"), "msg": a["msg"]}
+                     for a in self.alerts if a["id"] > desde]
+        return {"ultimo": ultimo, "novos": novos[-20:]}
 
     def clear_alerts(self):
         with self.lock:

@@ -19,11 +19,16 @@ from ctypes import wintypes
 from .util import PROGRAM_DATA
 
 PASTA_ADMIN = os.path.join(PROGRAM_DATA, "Vigia")
-NOSSOS = ("config.json", "config.json.tmp", "motor.log")
+NOSSOS = ("config.json", "config.json.tmp", "motor.log", "manutencao.json", "manutencao.json.tmp",
+          "conexao.json", "conexao.json.tmp", "conexao.log", "avisos.json", "avisos.json.tmp", "privado")
+# Na subpasta "privado" fica o que só diz respeito a você (nomes das suas pastas na análise de
+# disco, quando cada app usou a câmera ou o microfone): nem leitura pros outros usuários do PC.
+NOSSOS_PRIVADO = ("analise.json", "analise.json.tmp", "privacidade.json", "privacidade.json.tmp")
 
 # Dono: Administradores. SYSTEM e Administradores: controle total. Usuários: só leitura.
 # "P" = não herda as permissões da pasta-mãe (C:\ProgramData deixa usuários criarem arquivos).
 SDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+SDDL_PRIVADO = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 DONOS_OK = {"S-1-5-18", "S-1-5-32-544"}  # SYSTEM, Administradores
 
 ATTR_DIRETORIO = 0x10
@@ -73,9 +78,9 @@ def _falha(onde):
     return ctypes.WinError(ctypes.get_last_error(), onde)
 
 
-def _descritor():
+def _descritor(sddl=SDDL):
     sd = ctypes.c_void_p()
-    if not _adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(SDDL, 1, ctypes.byref(sd), None):
+    if not _adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(sd), None):
         raise _falha("ConvertStringSecurityDescriptor")
     return sd
 
@@ -111,8 +116,8 @@ def _de_admin(caminho, diretorio):
     return _dono(caminho) in DONOS_OK
 
 
-def _aplicar_permissao(caminho):
-    sd = _descritor()
+def _aplicar_permissao(caminho, sddl=SDDL):
+    sd = _descritor(sddl)
     try:
         tem, dacl, padrao = wintypes.BOOL(), ctypes.c_void_p(), wintypes.BOOL()
         if not _adv.GetSecurityDescriptorDacl(sd, ctypes.byref(tem), ctypes.byref(dacl), ctypes.byref(padrao)):
@@ -132,11 +137,27 @@ def _tirar_do_caminho(caminho):
 
 def pasta_admin():
     """Cria (ou confere) C:\\ProgramData\\Vigia protegida e devolve o caminho. OSError se não der."""
-    c = PASTA_ADMIN
+    return _pasta_protegida(PASTA_ADMIN, SDDL, NOSSOS)
+
+
+def pasta_privada(pasta):
+    """Subpasta só de administradores (os outros usuários nem leem). Sem admin, a própria pasta
+    do usuário. None se não der (aí o motor guarda só na memória)."""
+    if not pasta:
+        return None
+    if os.path.normcase(os.path.normpath(pasta)) != os.path.normcase(PASTA_ADMIN):
+        return pasta
+    try:
+        return _pasta_protegida(os.path.join(PASTA_ADMIN, "privado"), SDDL_PRIVADO, NOSSOS_PRIVADO)
+    except OSError:
+        return None
+
+
+def _pasta_protegida(c, sddl, nossos):
     if _atributos(c) is not None and not _de_admin(c, diretorio=True):
         _tirar_do_caminho(c)  # criada por outro usuário/programa, ou é uma junção: não confia
     if _atributos(c) is None:
-        sd = _descritor()
+        sd = _descritor(sddl)
         try:
             sa = _SA(ctypes.sizeof(_SA), sd, False)
             if not _k32.CreateDirectoryW(c, ctypes.byref(sa)):
@@ -145,11 +166,11 @@ def pasta_admin():
             _k32.LocalFree(sd)
     if not _de_admin(c, diretorio=True):
         raise OSError(f"a pasta {c} não é segura")
-    _aplicar_permissao(c)  # garante a permissão mesmo numa pasta que já existia
+    _aplicar_permissao(c, sddl)  # garante a permissão mesmo numa pasta que já existia
     # Nossos arquivos lá dentro precisam ser de um administrador (nada de atalho ou arquivo plantado).
-    for nome in NOSSOS:
+    for nome in nossos:
         f = os.path.join(c, nome)
-        if _atributos(f) is not None and not _de_admin(f, diretorio=False):
+        if _atributos(f) is not None and not _de_admin(f, diretorio=nome == "privado"):
             _tirar_do_caminho(f)
     return c
 

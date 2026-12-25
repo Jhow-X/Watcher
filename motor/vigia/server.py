@@ -22,10 +22,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import VERSAO, apps, audit, dados, firewall, ps, sistema, winapi
+from . import (VERSAO, apps, armazenamento, audit, avisos, dados, drivers, ficha, firewall, inicializacao, manutencao,
+               privacidade, ps, rede, relatorio_rede, sistema, winapi)
 from .config import Config
 from .monitor import Monitor
-from .util import PROGRAM_DATA, PROGRAM_FILES, WINDIR, caminho_local, norm, under
+from .util import PROGRAM_DATA, PROGRAM_FILES, PROGRAM_FILES_X86, WINDIR, caminho_local, norm, tamanho_txt, texto_curto, under
 
 _PICK = r"""
 Add-Type -AssemblyName System.Windows.Forms
@@ -54,16 +55,28 @@ class ApiError(Exception):
 
 AVISO = ("\n\nSe você não acabou de pedir isso no Vigia, clique em Não: algum programa "
          "pode estar tentando mexer no seu firewall.")
+AVISO_PC = ("\n\nSe você não acabou de pedir isso no Vigia, clique em Não: algum programa "
+            "pode estar tentando usar o Vigia pra mexer no seu PC.")
+TITULO_PC = "Vigia: confirme"
 
 # Pastas de antivírus/segurança: bloquear a internet delas cega a proteção do PC.
 _SEGURANCA = [norm(p) for p in (
     PROGRAM_FILES + r"\Windows Defender", PROGRAM_FILES + r"\Windows Defender Advanced Threat Protection",
-    PROGRAM_DATA + r"\Microsoft\Windows Defender", PROGRAM_FILES + r"\Microsoft Security Client")]
+    PROGRAM_DATA + r"\Microsoft\Windows Defender", PROGRAM_FILES + r"\Microsoft Security Client",
+    # Componentes que vários apps dividem: o navegador embutido (WebView2) e o atualizador do Edge.
+    PROGRAM_FILES_X86 + r"\Microsoft\EdgeWebView", PROGRAM_FILES + r"\Microsoft\EdgeWebView",
+    PROGRAM_FILES_X86 + r"\Microsoft\EdgeUpdate")]
 
 
-def _lista(paths, n=8):
+# Quantos programas uma janela de confirmação mostra. Pedidos do assistente (MCP) com mais que isso
+# são recusados: nada que ele peça pode ficar escondido atrás do "… e mais N".
+MAX_LISTA = 8
+
+
+def _lista(paths, n=MAX_LISTA):
     ps_ = sorted(set(paths), key=str.lower)
-    linhas = ["   • " + p for p in ps_[:n]]
+    # texto_curto: sem quebras de linha nem caracteres de direção, ninguém finge linhas a mais.
+    linhas = ["   • " + texto_curto(p, 160) for p in ps_[:n]]
     if len(ps_) > n:
         linhas.append(f"   … e mais {len(ps_) - n}")
     return "\n".join(linhas)
@@ -78,14 +91,14 @@ class Confirmacao:
         self._recusas = []
         self._pausa_ate = 0.0
 
-    def pedir(self, texto):
+    def pedir(self, texto, titulo="Vigia: confirme a mudança no firewall", aviso=AVISO):
         if not self._lock.acquire(blocking=False):
             raise ApiError("Já tem uma confirmação aberta: responda a janela do Vigia.", 409, cancelado=True)
         try:
             agora = time.time()
             if agora < self._pausa_ate:
                 raise ApiError("Muitos pedidos recusados seguidos. Tente de novo em 1 minuto.", 429, cancelado=True)
-            if not winapi.confirmar("Vigia: confirme a mudança no firewall", texto + AVISO):
+            if not winapi.confirmar(titulo, texto + aviso):
                 self._recusas = [t for t in self._recusas if agora - t < 60] + [agora]
                 if len(self._recusas) >= 3:
                     self._pausa_ate, self._recusas = agora + 60, []
@@ -102,6 +115,18 @@ class Vigia:
         self.confirmacao = Confirmacao()
         self._sis_lock = threading.Lock()
         self._sis_cache = {}
+        privado = dados.pasta_privada(pasta)  # o que é só seu: nem os outros usuários do PC leem
+        self.manut = manutencao.Manutencao(pasta, admin)
+        self.armaz = armazenamento.Armazenamento(admin, privado)
+        self.conexao = rede.Conexao(pasta, ligado=not self.cfg.get("conexao_desligada"))
+        self.conexao.iniciar()
+        self.boot = inicializacao.Inicializacao(admin)
+        self.ficha = ficha.Ficha()
+        self.privacidade = privacidade.Privacidade(privado)
+        self.privacidade.iniciar()
+        self._drv_lock = threading.Lock()
+        self._drv_op = threading.Lock()
+        self._drv = (0, None)
         self.monitor = Monitor(tempo_real=True)  # sem admin o ETW recusa e ele volta ao modo periódico
         self._sync_watch()
         self.monitor.start()
@@ -111,7 +136,29 @@ class Vigia:
         self._rules_t = 0
         self._rules_lock = threading.Lock()
         self._op_lock = threading.Lock()
+        self.avisos = avisos.Avisos(pasta, self)
+        self.conexao.ao_cair = self._ao_cair_internet
+        self.manut.ao_terminar = self._ao_terminar_teste
+        self.avisos.iniciar()
         threading.Thread(target=self._warm, daemon=True).start()
+
+    # ------------------------------------------------------------ avisos
+    def _ao_cair_internet(self, q):
+        dur = q["fim"] - q["inicio"]
+        if dur < 60 or (q["causa"] == "sem_rede" and dur < 300):
+            return
+        causa = {"internet": "do provedor (o roteador respondia)", "rede_local": "na rede de casa (nem o roteador respondia)",
+                 "dns": "no DNS (os sites não eram encontrados)", "sem_rede": "o PC ficou sem rede"}.get(q["causa"], "")
+        de, ate = (time.strftime("%H:%M", time.localtime(x)) for x in (q["inicio"], q["fim"]))
+        self.avisos.publicar("internet", f"A internet caiu por {max(1, round(dur / 60))} min ({de} até {ate})",
+                             f"Causa provável: {causa}." if causa else "", {"page": "conexao"})
+
+    def _ao_terminar_teste(self, item):
+        self.avisos.publicar("tarefa", f"{item.get('titulo') or 'O teste'} terminou",
+                             item.get("resumo") or "Veja o resultado no Vigia.", {"page": "manut", "aba": "testes"})
+
+    def inicializacao_ver(self, atualizar=False):
+        return self.boot.ver(atualizar)
 
     def _warm(self):
         try:
@@ -119,23 +166,28 @@ class Vigia:
         except Exception:
             pass
 
-    def _need_admin(self):
+    def _need_admin(self, o_que="mudar o firewall"):
         if not self.admin:
-            raise ApiError("Precisa abrir o Vigia como administrador pra mudar o firewall.", 403)
+            raise ApiError(f"Precisa abrir o Vigia como administrador pra {o_que}.", 403)
 
     def _sensiveis(self, paths):
-        """Programas do Windows, de antivírus ou que rodam como serviço."""
+        """Programas do Windows, de antivírus, componentes divididos entre apps ou que rodam como serviço."""
         serv = self.monitor.caminhos_servicos()
         return [p for p in paths if under(norm(p), WINDIR) or norm(p) in serv
                 or any(under(norm(p), d) for d in _SEGURANCA)]
 
-    def _confirmar_bloqueio(self, paths):
+    def _confirmar_bloqueio(self, paths, assistente=False):
         sens = self._sensiveis(paths)
-        if sens:
+        aviso = ("\n\nO bloqueio vale pra TODOS os programas que usam esses arquivos, não só pro app suspeito, "
+                 "e pode atrapalhar o Windows Update, o antivírus ou outros apps.")
+        if assistente:
+            # Pedido do assistente de IA (MCP): toda mudança no firewall passa pelos seus olhos.
+            self.confirmacao.pedir("O assistente de IA (MCP) pediu pra bloquear a internet destes programas:\n\n"
+                                   + _lista(paths) + (aviso if sens else ""))
+        elif sens:
             self.confirmacao.pedir(
                 "Bloquear a internet destes programas do Windows, de segurança ou de serviços?\n\n"
-                + _lista(sens) + "\n\nO bloqueio vale pra TODOS os programas que usam esses arquivos, não só pro app "
-                  "suspeito, e pode atrapalhar o Windows Update, o antivírus ou outros apps.")
+                + _lista(sens) + aviso)
 
     # ------------------------------------------------------------ firewall
 
@@ -144,11 +196,22 @@ class Vigia:
             if force or self._rules is None or time.time() - self._rules_t > 30:
                 self._rules = firewall.list_rules()
                 self._rules_t = time.time()
+                # O monitor usa isso pra saber se um app vigiado está bloqueado (e o alerta é grave).
+                idx = firewall.index(self._rules["regras"])
+                self.monitor.set_bloqueados(c for c, x in idx.items() if x.get("bloq_saida"))
             return self._rules
 
     def _invalidate(self):
         with self._rules_lock:
             self._rules = None
+        # Lê de novo já (em segundo plano), pro monitor saber na hora do bloqueio novo.
+        threading.Thread(target=self._reler_regras, daemon=True).start()
+
+    def _reler_regras(self):
+        try:
+            self.rules()
+        except Exception:
+            pass
 
     # ------------------------------------------------------------ apps
 
@@ -213,20 +276,20 @@ class Vigia:
 
     # ------------------------------------------------------------ bloqueio
 
-    def block_app(self, app_id):
+    def block_app(self, app_id, assistente=False):
         self._need_admin()
         a = self._find_app(app_id)
         keys = {x["chave"] for x in self._scan() if not x.get("so_exe")}
         apps.fill_exes(a, keys)  # pega .exe novos (ex.: depois de uma atualização)
         if not a["exes"]:
             raise ApiError("Nenhum .exe encontrado nesse app.")
-        self._confirmar_bloqueio(a["exes"])
+        self._confirmar_bloqueio(a["exes"], assistente)
         with self._op_lock:
             n = firewall.block(a["exes"], a["nome"])
         self._invalidate()
         return n
 
-    def unblock_app(self, app_id):
+    def unblock_app(self, app_id, assistente=False):
         self._need_admin()
         a = self._find_app(app_id)
         regras = self.rules(force=True)["regras"]
@@ -234,33 +297,46 @@ class Vigia:
         for r in regras:  # inclui .exe que já sumiram da pasta
             if r.get("g") == firewall.GROUP and (under(norm(r.get("a")), a["chave"])):
                 paths.add(os.path.expandvars(r.get("a")))
-        self.confirmacao.pedir(f"Liberar a internet de {a['nome']}?\n\n" + _lista(paths))
+        nome = texto_curto(a["nome"], 80)  # vem do registro do Windows, que o usuário comum altera
+        self.confirmacao.pedir((f"O assistente de IA (MCP) pediu pra LIBERAR a internet de {nome}:\n\n" if assistente
+                                else f"Liberar a internet de {nome}?\n\n") + _lista(paths))
         with self._op_lock:
             n = firewall.unblock(sorted(paths), regras)
         self._invalidate()
         return n
 
-    def block_paths(self, paths, label):
+    def block_paths(self, paths, label, dirs=("out", "in"), assistente=False):
         self._need_admin()
         paths = paths if isinstance(paths, list) else []
         ok = [p for p in (caminho_local(x) for x in paths[:500]) if p and p.lower().endswith(".exe") and os.path.isfile(p)]
         if not ok:
             raise ApiError("Nenhum .exe válido.")
-        self._confirmar_bloqueio(ok)
+        if assistente and len(set(map(norm, ok))) > MAX_LISTA:
+            raise ApiError(f"O assistente pode pedir no máximo {MAX_LISTA} programas por vez.")
+        self._confirmar_bloqueio(ok, assistente)
         label = label if isinstance(label, str) else None
         with self._op_lock:
-            n = firewall.block(ok, label or "manual")
+            n = firewall.block(ok, label or "manual", dirs=dirs)
         self._invalidate()
         return n
 
-    def unblock_paths(self, paths):
+    def unblock_paths(self, paths, assistente=False):
         self._need_admin()
         paths = [p for p in (caminho_local(x) for x in (paths if isinstance(paths, list) else [])[:500]) if p]
         if not paths:
             raise ApiError("Nenhum programa válido.")
-        self.confirmacao.pedir("Liberar a internet destes programas?\n\n" + _lista(paths))
+        # Só o que tem bloqueio do Vigia de verdade entra na janela (nada de nomes inventados enchendo a lista).
+        regras = self.rules(force=True)["regras"]
+        do_vigia = {norm(r.get("a")) for r in regras if r.get("g") == firewall.GROUP}
+        paths = sorted({norm(p): p for p in paths if norm(p) in do_vigia}.values(), key=str.lower)
+        if not paths:
+            raise ApiError("Nenhum desses programas está bloqueado pelo Vigia.")
+        if assistente and len(paths) > MAX_LISTA:
+            raise ApiError(f"O assistente pode pedir no máximo {MAX_LISTA} programas por vez.")
+        self.confirmacao.pedir(("O assistente de IA (MCP) pediu pra LIBERAR a internet destes programas:\n\n"
+                                if assistente else "Liberar a internet destes programas?\n\n") + _lista(paths))
         with self._op_lock:
-            n = firewall.unblock(paths, self.rules(force=True)["regras"])
+            n = firewall.unblock(paths, regras)
         self._invalidate()
         return n
 
@@ -348,6 +424,195 @@ class Vigia:
             self._sis_cache = {dias: (time.time(), d)}
             return d
 
+    # ------------------------------------------------------------ drivers
+    def drivers_ver(self, forcar=False):
+        with self._drv_lock:
+            t, d = self._drv
+            if d and not forcar and time.time() - t < 300:
+                return d
+            d = drivers.coletar()
+            d["admin"] = self.admin
+            self._drv = (time.time(), d)
+            return d
+
+    def _confirmar_pc(self, texto):
+        """Ações que não dá pra desfazer (apagar, agendar o CHKDSK) pedem um "Sim" na janela
+        protegida do motor: um programa que roube o token da API não consegue fazer sozinho."""
+        self.confirmacao.pedir(texto, titulo=TITULO_PC, aviso=AVISO_PC)
+
+    def drivers_remover(self, oems):
+        self._need_admin("apagar drivers")
+        if not self._drv_op.acquire(blocking=False):
+            raise ApiError("Já está apagando drivers. Espere terminar.", 409)
+        try:
+            r = drivers.remover_pacotes(oems, self._confirmar_pc)
+        finally:
+            self._drv_op.release()
+            with self._drv_lock:
+                self._drv = (0, None)
+        return r
+
+    def limpar(self, ids):
+        self._need_admin("limpar")
+        return self.armaz.limpar(ids, self._confirmar_pc)
+
+    def agendar_chkdsk(self, unidade):
+        self._need_admin("agendar a verificação do disco")
+        return {"ok": self.manut.agendar_chkdsk(unidade, self._confirmar_pc)}
+
+    # ------------------------------------------------------------ portas abertas
+    def portas_ver(self):
+        r = self.rules()
+        return rede.portas(r["regras"], r["perfis"])
+
+    def portas_bloquear(self, caminho):
+        return {"feitos": self.block_paths([caminho], "Entrada", dirs=("in",))}
+
+    def conexao_ligar(self, ligado):
+        self.cfg.set("conexao_desligada", not ligado)
+        self.conexao.ligar(ligado)
+        return self.conexao.ver()
+
+    def encerrar(self):
+        self.avisos.parar()
+        self.privacidade.parar()
+        self.monitor.stop()
+        self.conexao.parar_e_gravar()
+
+    # ------------------------------------------------------------ tela Início
+    def inicio(self):
+        """O que pede atenção no PC, montado com o que as verificações de fundo já mediram
+        (nada pesado roda aqui). pendentes: o que ainda não foi verificado desde que o Vigia abriu."""
+        r = self.avisos.r
+        itens = []
+        agora = time.time()
+
+        def add(sev, id_, titulo, texto="", ir=None, botao=None):
+            itens.append({"sev": sev, "id": id_, "titulo": titulo, "texto": texto, "ir": ir, "botao": botao})
+
+        def quando(t):
+            return time.strftime("%d/%m, %H:%M", time.localtime(t))
+
+        if not self.admin:
+            add("media", "admin", "Modo leitura: o Vigia vê tudo, mas não bloqueia",
+                "Abra como administrador pra bloquear apps, ler a saúde dos discos e o log de inicialização.",
+                None, "ativar")
+        try:
+            perfis = self.rules()["perfis"]
+        except Exception:  # noqa: BLE001
+            perfis = []
+        desl = [p.get("nome") for p in perfis if str(p.get("ativo")).lower() == "false"]
+        if desl:
+            add("alta", "firewall", "O firewall do Windows está desligado", "Perfil: " + ", ".join(desl) + ".")
+        elif perfis:
+            add("ok", "firewall", "Firewall do Windows ligado")
+        graves = [a for a in self.monitor.alertas_desde(0)["novos"] if a["sev"] == "alta" and agora - a["t"] < 86400]
+        if graves:
+            add("alta", "alertas", f"{len(graves)} {'alerta grave' if len(graves) == 1 else 'alertas graves'} do monitor hoje",
+                graves[-1]["msg"], {"page": "atividade"})
+        # Desligamentos e telas azuis (7 dias)
+        if "travamentos" in r:
+            # Cada desligamento deixa um evento 41 quando o PC liga de novo (igual aos Logs). Sem
+            # nenhum 41 (log apagado/cheio), vale o 6008. A tela azul (1001) chega junto, na mesma volta.
+            ev = r["travamentos"]
+            base = [e for e in ev if e["id"] == 41] or [e for e in ev if e["id"] == 6008]
+            azuis_t = [e["t"] for e in ev if e["id"] == 1001]
+            inc = sorted(({"t": e["t"], "azul": bool(e.get("bug")) or any(abs(t - e["t"]) <= 600 for t in azuis_t)}
+                          for e in base), key=lambda i: i["t"])
+            if inc:
+                azuis = sum(1 for i in inc if i["azul"])
+                tit = (f"O PC desligou de repente {len(inc)}× nos últimos 7 dias" if not azuis else
+                       f"{len(inc)} travamentos nos últimos 7 dias ({azuis} com tela azul)")
+                add("alta", "travamentos", tit, f"O último foi registrado em {quando(inc[-1]['t'])}.",
+                    {"page": "logs", "aba": "resumo"})
+            else:
+                add("ok", "travamentos", "Nenhum desligamento repentino nos últimos 7 dias")
+        # Espaço
+        if "discos" in r:
+            cheios = [d for d in r["discos"] if d["uso"] >= avisos.CHEIO]
+            for d in cheios:
+                add("alta" if d["livre"] < 5 * 1024 ** 3 else "media", "disco-" + d["unidade"],
+                    f"O disco {d['unidade']} está {round(d['uso'] * 100)}% cheio",
+                    f"Sobram {tamanho_txt(d['livre'])}.", {"page": "armaz", "aba": "espaco"})
+            if not cheios and r["discos"]:
+                add("ok", "discos", "Todos os discos com espaço livre")
+        # Saúde dos discos
+        if r.get("ssd"):
+            ruins = [d for d in r["ssd"] if d.get("saude") and d["saude"] != "Healthy"]
+            gastos = [d for d in r["ssd"] if isinstance(d.get("desgaste"), (int, float)) and d["desgaste"] >= 80]
+            erros = [d for d in r["ssd"] if isinstance(d.get("erros"), (int, float)) and d["erros"] > 0]
+            for d in ruins:
+                add("alta", "ssd", f"O disco {d.get('nome')} não está saudável", f"O Windows diz: {d['saude']}.",
+                    {"page": "armaz", "aba": "saude"})
+            for d in gastos:
+                add("media", "ssd-gasto", f"O SSD {d.get('nome')} já gastou {d['desgaste']}% da vida útil",
+                    "Vale manter backup e planejar a troca.", {"page": "armaz", "aba": "saude"})
+            for d in erros:
+                add("media", "ssd-erros", f"O disco {d.get('nome')} tem erros que não conseguiu corrigir",
+                    f"{d['erros']} no total.", {"page": "armaz", "aba": "saude"})
+            if not (ruins or gastos or erros):
+                add("ok", "ssd", "Discos saudáveis")
+        # Dispositivos e drivers
+        if "problemas" in r:
+            prob = [p for p in r["problemas"] if p.get("codigo") not in (22,)]
+            if prob:
+                add("media", "dispositivos", f"{len(prob)} {'dispositivo com problema' if len(prob) == 1 else 'dispositivos com problema'}",
+                    ", ".join(texto_curto(p.get("nome") or "?", 40) for p in prob[:3]), {"page": "drivers", "aba": "problemas"})
+            else:
+                add("ok", "dispositivos", "Nenhum dispositivo com problema")
+        drv = r.get("drivers") or {}
+        for p in [p for p in drv.get("falhas") or [] if p.get("estado") == "Running"][:3]:
+            add("media", "drv-" + str(p.get("servico")), f"Driver com falha de segurança conhecida: {p.get('servico')}",
+                (p.get("nota") or "").split(". ")[0] + ".", {"page": "drivers", "aba": "instalados"})
+        if (drv.get("antigos_bytes") or 0) >= 1024 ** 3:
+            add("info", "drv-antigos", f"Dá pra liberar {tamanho_txt(drv['antigos_bytes'])} em versões antigas de drivers",
+                f"{drv['antigos']} versões que nenhum aparelho usa.", {"page": "drivers", "aba": "pacotes"})
+        if armazenamento._reinicio_pendente():
+            add("info", "reiniciar", "O Windows está esperando reiniciar", "Pra terminar de instalar uma atualização.")
+        # Internet (24 h)
+        if self.conexao.ligado:
+            c = self.conexao.ver(24)
+            q = [x for x in c.get("quedas") or [] if x.get("causa") != "sem_rede" or ((x.get("fim") or agora) - x["inicio"]) >= 300]
+            if q:
+                tot = sum(((x.get("fim") or agora) - x["inicio"]) for x in q)
+                add("media", "internet", f"A internet caiu {len(q)}× nas últimas 24 h",
+                    f"No total, {max(1, round(tot / 60))} min sem internet.", {"page": "conexao"})
+            elif agora - self.avisos.inicio > 600 or c.get("minutos"):
+                add("ok", "internet", "Internet sem quedas nas últimas 24 h")
+        # Inicialização
+        b = r.get("boot") or {}
+        if b.get("boots"):
+            u = b["boots"][0]
+            seg = round(u["total_ms"] / 1000)
+            txt = f"{seg // 60} min {seg % 60} s" if seg >= 60 else f"{seg} s"
+            if u.get("lenta"):
+                add("info", "boot", f"A última inicialização foi lenta: {txt}",
+                    f"O normal neste PC é {round((b.get('normal_ms') or 0) / 1000)} s.", {"page": "pc", "aba": "boot"})
+            else:
+                add("ok", "boot", f"Última inicialização: {txt}")
+        # Ficha do PC (o que vale a pena ajustar)
+        for c in [c for c in (r.get("ficha") or {}).get("checagens") or [] if c["sev"] == "media"]:
+            add("info", "ficha-" + c["id"], c["titulo"], c["texto"].split(". ")[0] + ".", {"page": "pc", "aba": "ficha"})
+        # Agora
+        for rot, apps_ in self.privacidade.em_uso().items():
+            add("info", "uso-" + rot, f"{rot} em uso agora: {', '.join(sorted(set(apps_))[:3])}", "",
+                {"page": "privacidade"})
+        t = self.manut.tarefa()
+        if t:
+            add("info", "teste", f"Rodando: {t.get('titulo')}", "", {"page": "manut", "aba": "testes"})
+        med = self.armaz._medidas or {}
+        limp = sum((m or {}).get("limpavel") or 0 for m in med.values())
+        if limp >= 5 * 1024 ** 3:
+            add("info", "limpeza", f"Dá pra liberar {tamanho_txt(limp)} na Limpeza", "", {"page": "manut", "aba": "limpeza"})
+        ordem = {"alta": 0, "media": 1, "info": 2, "ok": 3}
+        itens.sort(key=lambda i: ordem[i["sev"]])
+        self.avisos.adiantar()  # alguém abriu a tela: não espera o intervalo do começo
+        chave = {"fundo": "travamentos"}
+        pend = [n for n, _p, _c in avisos.AGENDA if chave.get(n, n) not in r and n + "_erro" not in r]
+        nomes = {"discos": "espaço", "fundo": "travamentos e dispositivos", "ssd": "saúde dos discos",
+                 "boot": "inicialização", "ficha": "ficha do PC", "drivers": "drivers"}
+        return {"itens": itens, "pendentes": [nomes[n] for n in pend], "gerado": agora, "admin": self.admin}
+
     # ------------------------------------------------------------ status
 
     def status(self):
@@ -357,9 +622,13 @@ class Vigia:
         except Exception:
             pass
         return {"admin": self.admin, "versao": VERSAO, "perfis": perfis,
-                "monitor": self.monitor.estado(),
+                "monitor": self.monitor.estado(), "tarefa": _resumo_tarefa(self.manut.tarefa()),
                 "vigiados": len(self.cfg.get("vigiados")),
                 "dados": self.pasta, "dados_erro": dados.erro}
+
+
+def _resumo_tarefa(t):
+    return {k: t.get(k) for k in ("tipo", "titulo", "modo", "progresso", "inicio")} if t else None
 
 
 # ====================================================================== HTTP
@@ -370,6 +639,8 @@ STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/ferramentas.js": ("ferramentas.js", "text/javascript; charset=utf-8"),
+    "/pc.js": ("pc.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -387,7 +658,7 @@ class Sessions:
     def __init__(self):
         self.lock = threading.Lock()
         self.codes = set()
-        self.tokens = set()
+        self.tokens = {}  # hash -> "app" (a janela e o processo principal) ou "mcp" (assistente de IA)
 
     def new_code(self):
         c = secrets.token_urlsafe(24)
@@ -408,16 +679,67 @@ class Sessions:
                 if hmac.compare_digest(c, h):
                     self.codes.discard(c)
                     t = secrets.token_urlsafe(32)
-                    self.tokens.add(hash_codigo(t))
+                    self.tokens[hash_codigo(t)] = "app"
                     return t
         return None
 
-    def valid(self, token):
+    def novo_mcp(self):
+        """Token do assistente de IA: um por vez (o novo revoga o anterior), só pras rotas de MCP_ROTAS."""
+        t = secrets.token_urlsafe(32)
+        with self.lock:
+            self.tokens = {h: k for h, k in self.tokens.items() if k != "mcp"}
+            self.tokens[hash_codigo(t)] = "mcp"
+        return t
+
+    def revogar_mcp(self):
+        with self.lock:
+            self.tokens = {h: k for h, k in self.tokens.items() if k != "mcp"}
+
+    def tipo(self, token):
+        """'app', 'mcp' ou None (token inválido)."""
         if not isinstance(token, str) or not token:
-            return False
+            return None
         h = hash_codigo(token)
         with self.lock:
-            return any(hmac.compare_digest(t, h) for t in self.tokens)
+            achado = None
+            for t, k in self.tokens.items():  # compara todos (tempo constante por token)
+                if hmac.compare_digest(t, h):
+                    achado = k
+            return achado
+
+
+# O que o assistente de IA (MCP) pode usar: consultar quase tudo, vigiar, exportar, limpar alertas e
+# bloquear/liberar (os dois pedem um "Sim" na janela protegida do motor quando vêm dele). Fica de
+# fora o que apaga ou repara (limpeza, drivers, CHKDSK, SFC/DISM), a proteção extra, a auditoria,
+# remover todos os bloqueios, adicionar apps, escolher arquivos e encerrar o motor.
+MCP_ROTAS = {
+    ("GET", r) for r in (
+        "/api/status", "/api/inicio", "/api/apps", "/api/regras", "/api/monitor", "/api/vigiados",
+        "/api/sistema", "/api/manutencao", "/api/drivers", "/api/armazenamento", "/api/armazenamento/saude",
+        "/api/portas", "/api/conexao", "/api/inicializacao", "/api/privacidade", "/api/ficha",
+    )
+} | {
+    ("POST", r) for r in (
+        "/api/monitor/exportar", "/api/sistema/relatorio", "/api/vigiar", "/api/desvigiar",
+        "/api/bloquear", "/api/desbloquear", "/api/alertas/limpar",
+    )
+}
+
+
+def _do_mcp(body):
+    """O pedido veio do assistente (marcado pelo servidor, nunca pelo cliente)?"""
+    return isinstance(body, dict) and body.get("_mcp") is True
+
+
+def _sem_cmd(x):
+    """Respostas pro assistente vão sem linhas de comando: o motor (admin) lê as de programas de
+    administrador e do sistema, que podem ter senhas, e o token do assistente fica num arquivo que
+    qualquer programa do seu usuário consegue ler."""
+    if isinstance(x, dict):
+        return {k: _sem_cmd(v) for k, v in x.items() if k != "cmd"}
+    if isinstance(x, list):
+        return [_sem_cmd(v) for v in x]
+    return x
 
 
 def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo_app=False, first_hash=None):
@@ -448,7 +770,27 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
         "/api/auditoria/analisar": lambda q, body: _analyze(q),
         "/api/bits": lambda q, body: audit.bits_jobs(),
         "/api/sistema": lambda q, body: state.logs_sistema(_dias(q.get("dias")), q.get("atualizar") == "1"),
+        "/api/manutencao": lambda q, body: state.manut.visao(),
+        "/api/manutencao/tarefa": lambda q, body: {"tarefa": state.manut.tarefa()},
+        "/api/drivers": lambda q, body: state.drivers_ver(q.get("atualizar") == "1"),
+        "/api/armazenamento": lambda q, body: state.armaz.espaco(q.get("atualizar") == "1"),
+        "/api/armazenamento/analise": lambda q, body: state.armaz.analise(q.get("pasta")),
+        "/api/armazenamento/saude": lambda q, body: state.armaz.saude(q.get("atualizar") == "1"),
+        "/api/portas": lambda q, body: state.portas_ver(),
+        "/api/conexao": lambda q, body: state.conexao.ver(_int(q.get("horas"), 24)),
+        "/api/novidades": lambda q, body: state.avisos.novidades(_int(q.get("a"), None), _int(q.get("n"), 0),
+                                                                 str(q.get("i") or "")[:40]),
+        "/api/inicio": lambda q, body: state.inicio(),
+        "/api/inicializacao": lambda q, body: state.inicializacao_ver(q.get("atualizar") == "1"),
+        "/api/privacidade": lambda q, body: state.privacidade.ver(),
+        "/api/ficha": lambda q, body: state.ficha.ver(q.get("atualizar") == "1"),
     }
+
+    def _int(v, padrao):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return padrao
 
     def _dias(v):
         try:
@@ -462,6 +804,38 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
         desc = desc[:4000] if isinstance(desc, str) else ""
         dados = state.logs_sistema(_dias(body.get("dias")))
         return {"texto": sistema.relatorio(dados, desc, body.get("anonimo") is not False, VERSAO)}
+
+    # Parar de vigiar e apagar alertas escondem o que um app fez: pedidos do assistente passam pelo
+    # "Sim" protegido (um programa qualquer do seu usuário pode ler o token dele).
+    def _desvigiar(body):
+        wid = body.get("id")
+        if _do_mcp(body):
+            nome = next((v["nome"] for v in state.cfg.get("vigiados") if v["id"] == wid), None)
+            if not nome:
+                raise ApiError("Esse app não está sendo vigiado.")
+            state.confirmacao.pedir(f"O assistente de IA (MCP) pediu pra parar de vigiar {texto_curto(nome, 80)}.\n\n"
+                                    "O Vigia deixa de anotar o que ele abre e com quem conversa.",
+                                    titulo="Vigia: confirme")
+        state.unwatch(wid)
+        return {"ok": True}
+
+    def _limpar_alertas(body):
+        if _do_mcp(body):
+            state.confirmacao.pedir("O assistente de IA (MCP) pediu pra apagar os alertas da Atividade.",
+                                    titulo="Vigia: confirme")
+        state.monitor.clear_alerts()
+        return {"ok": True}
+
+    _exportando = threading.Lock()
+
+    def _exportar_rede(body):
+        # Uma exportação por vez: com "todas as conexões" o texto passa de 1 MB.
+        if not _exportando.acquire(blocking=False):
+            raise ApiError("Já tem uma exportação em andamento.", 409)
+        try:
+            return relatorio_rede.exportar(state.monitor.snapshot(completo=True), body, VERSAO)
+        finally:
+            _exportando.release()
 
     def _analyze(q):
         if not state.admin:
@@ -490,7 +864,7 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
         return ps.run(_PICK, data={"modo": "pasta" if modo == "pasta" else "arquivo"}, sta=True, timeout=900)
 
     def _shutdown():
-        state.monitor.stop()
+        state.encerrar()
         threading.Timer(0.4, lambda: os._exit(0)).start()
         return {"ok": True}
 
@@ -499,19 +873,31 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
             b(body).get("caminho"), b(body).get("nome"), bool(b(body).get("vigiar"))),
         "/api/apps/remover": lambda body: state.remove_manual(b(body).get("id")) or {"ok": True},
         "/api/escolher": lambda body: _escolher(b(body).get("modo")),
-        "/api/bloquear": lambda body: {"feitos": state.block_app(b(body)["id"]) if b(body).get("id")
-                                       else state.block_paths(b(body).get("caminhos", []), b(body).get("rotulo"))},
-        "/api/desbloquear": lambda body: {"feitos": state.unblock_app(b(body)["id"]) if b(body).get("id")
-                                          else state.unblock_paths(b(body).get("caminhos", []))},
+        "/api/bloquear": lambda body: {"feitos": state.block_app(b(body)["id"], _do_mcp(body)) if b(body).get("id")
+                                       else state.block_paths(b(body).get("caminhos", []), b(body).get("rotulo"),
+                                                              assistente=_do_mcp(body))},
+        "/api/desbloquear": lambda body: {"feitos": state.unblock_app(b(body)["id"], _do_mcp(body)) if b(body).get("id")
+                                          else state.unblock_paths(b(body).get("caminhos", []), _do_mcp(body))},
         "/api/regras/remover-todas": lambda body: {"feitos": state.remove_all()},
         "/api/endurecimento": lambda body: state.hardening_set(b(body).get("nomes") or b(body).get("nome"),
                                                                bool(b(body).get("ligar"))) or {"ok": True},
         "/api/vigiar": lambda body: state.watch(b(body).get("id"), b(body).get("caminho")),
-        "/api/desvigiar": lambda body: state.unwatch(b(body).get("id")) or {"ok": True},
-        "/api/alertas/limpar": lambda body: state.monitor.clear_alerts() or {"ok": True},
+        "/api/desvigiar": lambda body: _desvigiar(b(body)),
+        "/api/alertas/limpar": lambda body: _limpar_alertas(b(body)),
         "/api/auditoria/ligar": lambda body: _audit_toggle(True),
         "/api/auditoria/desligar": lambda body: _audit_toggle(False),
         "/api/sistema/relatorio": lambda body: _relatorio(b(body)),
+        "/api/monitor/exportar": lambda body: _exportar_rede(b(body)),
+        "/api/manutencao/iniciar": lambda body: {"tarefa": state.manut.iniciar(b(body).get("tipo"), b(body).get("unidade"))},
+        "/api/manutencao/agendar-chkdsk": lambda body: state.agendar_chkdsk(b(body).get("unidade")),
+        "/api/manutencao/memoria": lambda body: state.manut.abrir_memoria() or {"ok": True},
+        "/api/drivers/remover": lambda body: state.drivers_remover(b(body).get("oems")),
+        "/api/armazenamento/limpar": lambda body: state.limpar(b(body).get("ids")),
+        "/api/armazenamento/analisar": lambda body: state.armaz.analisar(b(body).get("unidade")),
+        "/api/portas/bloquear": lambda body: state.portas_bloquear(b(body).get("caminho")),
+        "/api/conexao/ligar": lambda body: state.conexao_ligar(bool(b(body).get("ligado"))),
+        "/api/mcp/token": lambda body: {"token": sessions.novo_mcp()},
+        "/api/mcp/revogar": lambda body: sessions.revogar_mcp() or {"ok": True},
         "/api/encerrar": lambda body: _shutdown(),
     }
 
@@ -573,19 +959,33 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
             if u.path == "/api/pair" and method == "POST":
                 tok = sessions.pair(b(body).get("codigo"))
                 return self._send(200, {"token": tok}) if tok else self._send(401, {"erro": "código inválido"})
-            if not sessions.valid(self.headers.get("X-Vigia-Token", "")):
+            tipo = sessions.tipo(self.headers.get("X-Vigia-Token", ""))
+            if not tipo:
                 return self._send(401, {"erro": "sessão inválida"})
+            if tipo == "mcp" and (method, u.path) not in MCP_ROTAS:
+                return self._send(403, {"erro": "O assistente de IA (MCP) não tem acesso a isso no Vigia."})
+            if method == "POST":
+                # "_mcp" diz pras rotas que o pedido veio do assistente; só o servidor põe.
+                body = body if isinstance(body, dict) else {}
+                body.pop("_mcp", None)
+                if tipo == "mcp":
+                    body["_mcp"] = True
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
+                limpar = _sem_cmd if tipo == "mcp" else (lambda x: x)
                 if method == "GET" and u.path in routes_get:
-                    return self._send(200, routes_get[u.path](q, None))
+                    return self._send(200, limpar(routes_get[u.path](q, None)))
                 if method == "POST" and u.path in routes_post:
-                    return self._send(200, routes_post[u.path](body))
+                    return self._send(200, limpar(routes_post[u.path](body)))
                 return self._send(404, {"erro": "rota não encontrada"})
             except ApiError as e:
                 return self._send(e.code, {"erro": str(e), "cancelado": e.cancelado})
             except ps.PSError as e:
                 return self._send(500, {"erro": f"PowerShell: {e}"})
+            except PermissionError as e:
+                return self._send(403, {"erro": str(e)})
+            except (ValueError, RuntimeError) as e:
+                return self._send(400, {"erro": str(e)})
             except Exception as e:
                 return self._send(500, {"erro": f"{type(e).__name__}: {e}"})
 

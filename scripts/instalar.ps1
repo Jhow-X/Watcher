@@ -30,12 +30,14 @@ function Invoke-ComoAdmin([string]$exe, [string[]]$argumentos) {
   return $p.ExitCode
 }
 
-# Fecha o Vigia, se estiver aberto (o motor dele sai junto).
-foreach ($pasta in @($destino, $antigo)) {
-  Get-Process Vigia -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith($pasta + '\', [StringComparison]::OrdinalIgnoreCase) } |
-    Stop-Process -Force
-}
+# Fecha o Vigia, se estiver aberto (o motor dele sai junto). Primeiro junta a lista e depois fecha:
+# fechar o processo principal derruba os outros no meio do caminho, e o caminho deles some.
+$abertos = @(Get-Process Vigia -ErrorAction SilentlyContinue | Where-Object {
+  $caminho = $null
+  try { $caminho = $_.Path } catch { }
+  $caminho -and (@($destino, $antigo) | Where-Object { $caminho.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) })
+})
+$abertos | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2  # dá tempo do motor perceber e sair
 
 if ($Desinstalar) {

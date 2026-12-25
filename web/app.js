@@ -18,7 +18,7 @@ const ESTADOS = {
 };
 const PERFIS = { Domain: 'Domínio', Private: 'Privada', Public: 'Pública' };
 const ORIGEM = { registro: 'Programas instalados do Windows', atalho: 'Atalho do Menu Iniciar ou da Área de Trabalho', manual: 'Adicionado por você' };
-const SEV = { alta: ['Grave', 'bad'], media: ['Atenção', 'warn'], info: ['Info', 'info'] };
+const SEV = { alta: ['Grave', 'bad'], media: ['Atenção', 'warn'], info: ['Informativo', 'info'] };
 const NATIVO = window.vigiaNative || null; // presente quando roda dentro do app de Windows
 
 const IC = {
@@ -32,7 +32,8 @@ const S = {
   token: sessionStorage.getItem('vigia-token'),
   status: null,
   admin: false,
-  pagina: 'apps',
+  pagina: 'inicio',
+  expFormato: 'md',
   apps: [],
   carregandoApps: false,
   filtro: 'todos',
@@ -62,7 +63,8 @@ const S = {
 // ------------------------------------------------------------------ API
 // Ações que o motor pode pedir pra confirmar numa janela própria (protegida pelo Windows:
 // outros programas não conseguem clicar nela). Se a resposta demorar, avisa pra olhar a janela.
-const PODE_CONFIRMAR = ['/api/desbloquear', '/api/bloquear', '/api/endurecimento', '/api/regras/remover-todas', '/api/auditoria/ligar', '/api/auditoria/desligar'];
+const PODE_CONFIRMAR = ['/api/desbloquear', '/api/bloquear', '/api/portas/bloquear', '/api/armazenamento/limpar',
+  '/api/drivers/remover', '/api/manutencao/agendar-chkdsk', '/api/endurecimento', '/api/regras/remover-todas', '/api/auditoria/ligar', '/api/auditoria/desligar'];
 
 async function api(path, body) {
   if (!S.token) throw new Error('sessão');
@@ -134,6 +136,13 @@ function semSessao() {
 }
 
 async function parear() {
+  // No app, quem pareia com o motor é o processo principal (a janela pode fechar e abrir de novo).
+  if (NATIVO && NATIVO.sessao) {
+    try {
+      const t = await NATIVO.sessao();
+      if (t) { S.token = t; return true; }
+    } catch { /* tenta pelo código */ }
+  }
   const m = location.hash.match(/p=([\w-]+)/);
   if (m) {
     history.replaceState(null, '', '/');
@@ -206,6 +215,7 @@ async function carregarStatus() {
   S.status = s;
   S.admin = s.admin;
   renderEstado();
+  aoStatus(s);
 }
 
 function renderEstado() {
@@ -285,11 +295,13 @@ function alternarGrupo(g) {
 }
 function abrirPagina(p) {
   S.pagina = p;
+  if (NATIVO && NATIVO.pagina) NATIVO.pagina(p);
   $$('.nav [data-page]').forEach((b) => {
-    b.classList.toggle('on', b.dataset.page === p && (!b.dataset.aba || b.dataset.aba === S.logsAba));
+    b.classList.toggle('on', b.dataset.page === p && (!b.dataset.aba || b.dataset.aba === abaDe(p)));
   });
   if (p === 'logs') aplicarSecaoLogs();
   $$('.page').forEach((s) => s.classList.toggle('on', s.id === 'page-' + p));
+  aoAbrirPagina(p);
   $('.main').scrollTop = 0;
   renderEstado();
   if (p === 'atividade') { S.assinaturas = {}; atualizarMonitor(); }
@@ -628,7 +640,6 @@ function ligarArrastar() {
 async function atualizarMonitor() {
   try { S.mon = await api('/api/monitor'); } catch { return; }
   atualizarBadge();
-  notificarAlertas();
   if (S.pagina === 'atividade') renderAtividade();
 }
 
@@ -672,10 +683,12 @@ function renderAlertas(lista) {
   const nVig = S.mon.arvores.length;
   $('#alertas').innerHTML = al.length ? al.map((a) => {
     const [rot, cls] = SEV[a.sev] || SEV.info;
+    const cat = (S.mon.categorias || {})[a.tipo];
     return `<div class="alerta ${esc(a.sev)}">
       <div class="corpo">
-        <div class="topo"><span class="pill ${cls}">${rot}</span><span>${hora(a.t)}</span>${a.vigia ? `<span>· ${esc(a.vigia)}</span>` : ''}</div>
+        <div class="topo"><span class="pill ${cls}">${rot}</span>${cat ? `<b class="alerta-cat">${esc(cat[0])}</b>` : ''}<span>${hora(a.t)}</span>${a.vigia ? `<span>· ${esc(a.vigia)}</span>` : ''}</div>
         <div class="msg">${esc(a.msg)}</div>
+        ${cat && cat[1] ? `<p class="dica alerta-porque">${esc(cat[1])}</p>` : ''}
         ${cadeiaHTML(a.cadeia)}
         ${a.cmd ? `<details class="cmdbox"><summary>Ver comando usado</summary><div class="cmd">${esc(a.cmd)}</div></details>` : ''}
         <div class="acoes">
@@ -690,19 +703,19 @@ function renderAlertas(lista) {
       : 'Vigie um app pra ver aqui quando ele abrir outro programa ou se conectar de um jeito suspeito.<br><button class="btn ghost" data-ir="apps">Escolher apps pra vigiar</button>'}</div>`;
 }
 
-function noHTML(n, raiz) {
+function noHTML(n, raiz, bloqueado) {
   const rem = n.remotos.slice(0, 3).map((r) => `${r.host || r.ip}:${r.porta}`).join(', ');
   const remTitle = n.remotos.map((r) => `${r.host ? r.host + '  ' : ''}${fmtEnd(r.ip, r.porta)}`).join('\n');
   return `<div class="no ${raiz ? 'raiz' : ''}">
     <div class="n">
       <span class="nm ${n.vivo ? '' : 'morto'}" title="${esc(n.caminho || '')}">${esc(n.nome)}</span>
       <span class="dica">PID ${n.pid}${n.vivo ? '' : ' · encerrado'}</span>
-      ${n.derivado ? '<span class="pill bad">iniciado pelo app</span>' : ''}
+      ${n.derivado ? (bloqueado && n.n_remotos ? '<span class="pill bad">furou o bloqueio</span>' : '<span class="pill">aberto pelo app</span>') : ''}
       ${n.disfarce ? `<span class="pill warn">fingiu ser filho de ${esc(n.disfarce)}</span>` : ''}
       ${n.n_remotos ? `<span class="rem" title="${esc(remTitle)}">→ ${esc(rem)}${n.n_remotos > 3 ? ` +${n.n_remotos - 3}` : ''}</span>` : ''}
     </div>
     ${n.cmd && n.derivado ? `<details class="cmdbox"><summary>comando</summary><div class="cmd">${esc(n.cmd)}</div></details>` : ''}
-    ${n.filhos.map((f) => noHTML(f, false)).join('')}
+    ${n.filhos.map((f) => noHTML(f, false, bloqueado)).join('')}
   </div>`;
 }
 
@@ -713,10 +726,11 @@ function renderArvores(arv) {
     return `<div class="arv">
       <div class="arv-h">
         ${iconeHTML(t.nome, a && a.icone)}
-        <div><b>${esc(t.nome)}</b><small>${t.vivos ? plural(t.vivos, 'processo rodando', 'processos rodando') : 'não está rodando'}${t.derivados ? ` · ${plural(t.derivados, 'iniciado por ele', 'iniciados por ele')}` : ''}</small></div>
+        <div><b>${esc(t.nome)}${t.bloqueado ? ' <span class="pill bad">bloqueado</span>' : ''}</b><small>${t.vivos ? plural(t.vivos, 'processo rodando', 'processos rodando') : 'não está rodando'}${t.derivados_vivos ? ` · ${t.derivados_vivos} ${t.derivados_vivos === 1 ? 'dele' : 'deles'} de fora da pasta` : ''}</small></div>
+        <button class="btn ghost sm" data-exportar="${esc(t.id)}">Exportar</button>
         <button class="btn ghost sm" data-desvigiar="${esc(t.id)}">Parar de vigiar</button>
       </div>
-      ${t.raizes.length ? t.raizes.map((r) => noHTML(r, true)).join('') : '<p class="dica">Abra o app pra ver o que ele faz.</p>'}
+      ${t.raizes.length ? t.raizes.map((r) => noHTML(r, true, t.bloqueado)).join('') : '<p class="dica">Abra o app pra ver o que ele faz.</p>'}
     </div>`;
   }).join('')
     : '<div class="vazio"><b>Nenhum app vigiado</b>Clique em “Vigiar” num app da lista, ou numa conexão abaixo.<br><button class="btn ghost" data-ir="apps">Ir pra Apps</button></div>';
@@ -744,10 +758,13 @@ function renderConexoes(todas) {
     return true;
   }).sort((a, b) => pesoConexao(a) - pesoConexao(b) || a.nome.localeCompare(b.nome));
   $('#con-count').textContent = `${cs.length} de ${todas.length}`;
+  const bloqueados = new Set(((S.mon && S.mon.arvores) || []).filter((t) => t.bloqueado).map((t) => t.nome));
   $('#tbl-con tbody').innerHTML = cs.slice(0, 400).map((c) => {
-    const cls = c.flags.includes('derivado') ? 'derivado' : c.flags.includes('ferramenta') ? 'ferramenta' : c.flags.includes('vigiado') ? 'vigiado' : '';
+    const furou = c.flags.includes('derivado') && bloqueados.has(c.vigia);
+    const cls = furou ? 'derivado' : c.flags.includes('ferramenta') ? 'ferramenta' : c.flags.length ? 'vigiado' : '';
     const pills = [
-      c.flags.includes('derivado') ? `<span class="pill bad">iniciado por ${esc(c.vigia)}</span>` : '',
+      c.flags.includes('derivado') ? (furou ? `<span class="pill bad">furou o bloqueio de ${esc(c.vigia)}</span>`
+        : `<span class="pill">aberto por ${esc(c.vigia)}</span>`) : '',
       c.flags.includes('vigiado') ? '<span class="pill info">vigiado</span>' : '',
       c.flags.includes('ferramenta') ? '<span class="pill warn">ferramenta do Windows</span>' : '',
     ].join(' ');
@@ -801,6 +818,8 @@ async function onAtividadeClick(ev) {
       S.apps.forEach((a) => { if (a.id === w.id) a.vigiado = true; });
       atualizarMonitor();
       carregarStatus().catch(() => {});
+    } else if (b.dataset.exportar) {
+      abrirExportar(b.dataset.exportar);
     } else if (b.dataset.desvigiar) {
       await ocupado(b, () => api('/api/desvigiar', { id: b.dataset.desvigiar }));
       S.apps.forEach((a) => { if (a.id === b.dataset.desvigiar) a.vigiado = false; });
@@ -986,7 +1005,6 @@ const SECOES_LOGS = {
   resumo: ['Resumo', 'O que o Windows anotou sobre travamentos e erros, resumido.'],
   eventos: ['Eventos', 'Tudo que o Windows registrou no período. Use os filtros pra achar o que importa.'],
   historico: ['Histórico de travamentos', 'Cada vez que trava, o Windows guarda um arquivo. Aqui eles aparecem agrupados por problema.'],
-  pc: ['Este computador', 'As peças, os drivers e as configurações que importam pra investigar travamentos.'],
 };
 // O que fazer, por tipo de evento (aparece quando abre um evento).
 const DICAS = {
@@ -994,7 +1012,7 @@ const DICAS = {
   telaazul: 'O código da tela azul diz o tipo de problema. Veja o Histórico de travamentos ou mande o relatório pra alguém analisar.',
   hardware: 'Tire overclock/undervolt e o XMP/EXPO da memória, confira a temperatura e rode o Diagnóstico de Memória do Windows.',
   video: 'Instale de novo o driver de vídeo (instalação limpa; ou a versão anterior, se começou depois de atualizar), tire overclock da placa e confira a temperatura dela.',
-  disco: 'Confira a saúde do disco em Este computador, os cabos e o firmware do SSD. Se o erro se repete, faça backup.',
+  disco: 'Confira a saúde do disco em Armazenamento > Saúde dos discos, os cabos e o firmware do SSD. Se o erro se repete, faça backup.',
   app: 'Se é sempre o mesmo app, reinstale ou atualize ele. Se vários apps diferentes fecham, pode ser memória instável ou driver.',
   driver: 'Veja qual driver aparece na mensagem e procure uma versão mais nova (ou a anterior) no site do fabricante.',
   servico: 'Um serviço do Windows parou com erro. Se acontece só de vez em quando, costuma ser inofensivo.',
@@ -1048,7 +1066,7 @@ function periodoTxt(dias) {
   return dias === 1 ? 'nas últimas 24 horas' : `nos últimos ${dias} dias`;
 }
 
-// Mostra a seção escolhida no menu (Resumo, Eventos, Histórico, Este computador).
+// Mostra a seção escolhida no menu (Resumo, Eventos, Histórico).
 function abrirLogs(aba) {
   if (SECOES_LOGS[aba]) S.logsAba = aba;
   abrirPagina('logs');
@@ -1086,7 +1104,6 @@ function renderLogs() {
   renderResumo();
   renderEventos();
   renderHistorico();
-  renderPc();
 }
 
 // --------------------------- Resumo
@@ -1148,7 +1165,7 @@ function renderResumo() {
 
   $('#logs-pistas').innerHTML = L.pistas.map((p, i) => {
     const v = p.ver || {};
-    const rot = v.aba === 'historico' ? 'Ver o histórico' : v.aba === 'pc' ? 'Ver os discos' : v.cat ? 'Ver os eventos' : '';
+    const rot = v.aba === 'historico' ? 'Ver o histórico' : v.aba === 'pc' ? 'Ver a saúde dos discos' : v.cat ? 'Ver os eventos' : '';
     return `<div class="pista ${esc(p.sev)}"><div class="tx"><b>${esc(p.titulo)}</b><p>${esc(p.texto)}</p></div>
       ${rot ? `<button class="btn ghost sm" data-pista="${i}">${rot}</button>` : ''}</div>`;
   }).join('');
@@ -1331,42 +1348,6 @@ function histHTML(g, i) {
   </div>`;
 }
 
-// --------------------------- Este computador
-function renderPc() {
-  const P = S.logs.pc || {};
-  const w = P.windows || {};
-  const bloco = (titulo, linhas) => (linhas.length ? `<div class="bloco"><div class="bloco-h"><h2>${esc(titulo)}</h2></div>
-    <dl class="dl">${linhas.join('')}</dl></div>` : '');
-  const item = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`;
-  const sis = [];
-  if (w.nome) sis.push(item('Windows', esc(`${w.nome} ${w.lancamento || ''} · build ${w.build}${w.ubr != null ? '.' + w.ubr : ''}`)));
-  if (w.ligado_desde) sis.push(item('Ligado desde', esc(`${dataHora(w.ligado_desde)} (${duracao(S.logs.gerado - w.ligado_desde)})`)));
-  const d = P.despejo || {};
-  if (d.tipo != null) sis.push(item('Ao travar, salva', esc(TIPO_DESPEJO[d.tipo] || String(d.tipo))));
-  const pag = P.paginacao || [];
-  sis.push(item('Paginação', esc(pag.length ? pag.map((x) => `${x.arquivo} · ${x.tamanho_mb} MB`).join('; ') : 'nenhum arquivo')
-    + ((P.pc || {}).paginacao_auto ? ' <span class="dica">(gerenciado pelo Windows)</span>' : '')));
-  const hw = [];
-  (P.placa || []).forEach((b) => hw.push(item('Placa-mãe', esc(`${b.fabricante} ${b.modelo}`))));
-  (P.bios || []).forEach((b) => hw.push(item('BIOS', esc(`${b.fabricante} ${b.versao}${b.data ? ' · ' + dataCurta(b.data) : ''}`))));
-  (P.cpu || []).forEach((c) => hw.push(item('Processador', esc(`${c.nome} · ${c.nucleos} núcleos, ${c.threads} threads`))));
-  (P.video || []).forEach((v) => hw.push(item('Vídeo', esc(v.nome) + `<div class="dica">driver ${esc(v.driver)}${v.data ? ' de ' + esc(dataCurta(v.data)) : ''}</div>`)));
-  const mem = P.memoria || [];
-  const memL = mem.length ? [item('Total', esc(`${gb(mem.reduce((s, m) => s + (m.tamanho || 0), 0))} em ${plural(mem.length, 'pente', 'pentes')}`))]
-    .concat(mem.map((m) => item(m.local || 'Pente', esc(`${gb(m.tamanho)} ${m.fabricante || ''} ${m.modelo || ''}`)
-      + `<div class="dica">${esc(`${m.configurada || m.velocidade} MT/s`)}</div>`))) : [];
-  const discos = (P.discos || []).map((k) => {
-    const [txt, cor] = SAUDE[k.saude] || [k.saude || 'desconhecida', ''];
-    const extra = [k.temperatura ? `${k.temperatura} °C` : '', k.desgaste != null ? `desgaste ${k.desgaste}%` : '',
-      k.firmware ? `firmware ${k.firmware}` : ''].filter(Boolean).join(' · ');
-    return `<div class="disco"><div class="l1"><b>${esc(k.nome)}</b><span class="pill ${cor}">${esc(txt)}</span></div>
-      <span class="dica">${esc(`Disco ${k.numero ?? '?'} · ${k.tipo} ${k.conexao} · ${gb(k.tamanho)}`)}${extra ? ' · ' + esc(extra) : ''}</span></div>`;
-  }).join('');
-  $('#logs-pc').innerHTML = bloco('Sistema', sis) + bloco('Placa, processador e vídeo', hw) + bloco('Memória', memL)
-    + (discos ? `<div class="bloco"><div class="bloco-h"><h2>Discos</h2></div>${discos}</div>` : '')
-    || '<div class="vazio"><b>Sem dados do computador</b></div>';
-}
-
 function onLogsClick(ev) {
   const L = S.logs;
   const alvo = (sel) => ev.target.closest(sel);
@@ -1377,7 +1358,7 @@ function onLogsClick(ev) {
   if ((x = alvo('[data-pista]'))) {
     const v = (L.pistas[Number(x.dataset.pista)] || {}).ver || {};
     if (v.aba === 'historico') { S.histFiltro = v.filtro || 'todos'; renderHistorico(); abrirLogs('historico'); return; }
-    if (v.aba === 'pc') { abrirLogs('pc'); return; }
+    if (v.aba === 'pc') { abrirSecao('armaz', 'saude'); return; }
     filtrarEventos({ cat: v.cat, busca: v.busca });
     return;
   }
@@ -1452,23 +1433,74 @@ async function relatorioCopiar(btn) {
     toast(`Relatório copiado (${Math.ceil(t.length / 1024)} KB de texto). É só colar onde quiser.`);
   } catch (e) { erroToast(e); }
 }
+// Salva pelo diálogo do Windows (no app) ou baixa o arquivo (no navegador).
+// Devolve onde salvou, '' no navegador, ou null se a pessoa cancelou.
+async function salvarArquivo(nome, texto, tipo) {
+  if (NATIVO && NATIVO.salvarTexto) return (await NATIVO.salvarTexto(nome, texto)) || null;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([texto], { type: `${tipo};charset=utf-8` }));
+  a.download = nome;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return '';
+}
+function avisarSalvo(onde, oque) {
+  if (onde) toast(`${oque} salvo em ${onde}`, { acao: { texto: 'Mostrar', fn: () => NATIVO.mostrarArquivo(onde) } });
+}
 async function relatorioSalvar(btn) {
   try {
     const t = await textoRelatorio(btn);
-    const nome = `relatorio-travamentos-${new Date().toISOString().slice(0, 10)}.md`;
-    if (NATIVO && NATIVO.salvarTexto) {
-      const onde = await NATIVO.salvarTexto(nome, t);
-      if (!onde) return;
-      fecharRelatorio();
-      toast(`Relatório salvo em ${onde}`, { acao: { texto: 'Mostrar', fn: () => NATIVO.mostrarArquivo(onde) } });
-      return;
-    }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([t], { type: 'text/markdown;charset=utf-8' }));
-    a.download = nome;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    const onde = await salvarArquivo(`relatorio-travamentos-${new Date().toISOString().slice(0, 10)}.md`, t, 'text/markdown');
+    if (onde === null) return;
     fecharRelatorio();
+    avisarSalvo(onde, 'Relatório');
+  } catch (e) { erroToast(e); }
+}
+
+// ------------------------------------------------------------------ exportar a atividade de rede
+function abrirExportar(app) {
+  const sel = $('#exp-app');
+  const arv = (S.mon && S.mon.arvores) || [];
+  const atual = typeof app === 'string' ? app : ''; // do cabeçalho: todos; do cartão do app: aquele app
+  sel.innerHTML = '<option value="">Todos os apps vigiados</option>'
+    + arv.map((a) => `<option value="${esc(a.id)}">${esc(a.nome)}</option>`).join('');
+  sel.value = arv.some((a) => a.id === atual) ? atual : '';
+  const desde = S.mon && S.mon.inicio ? dataHora(S.mon.inicio) : '';
+  $('#exp-info').textContent = (desde ? `O Vigia guarda a atividade na memória desde ${desde}, quando ligou; ` : '')
+    + 'programas que fecharam ficam 6 horas. O arquivo traz nomes de programas, caminhos e endereços de IP.';
+  $('#exp-fundo').hidden = false;
+  $('#exp').hidden = false;
+  sel.focus();
+}
+function fecharExportar() {
+  $('#exp-fundo').hidden = true;
+  $('#exp').hidden = true;
+}
+async function textoExportar(btn) {
+  const pedido = {
+    app: $('#exp-app').value, alertas: $('#exp-alertas').checked, apps: $('#exp-apps').checked,
+    conexoes: $('#exp-con').value, formato: S.expFormato, anonimo: $('#exp-anon').checked,
+  };
+  if (!pedido.alertas && !pedido.apps && pedido.conexoes === 'nenhuma') throw new Error('Marque pelo menos uma coisa pra exportar.');
+  return ocupado(btn, () => api('/api/monitor/exportar', pedido));
+}
+const resumoExportado = (n) => [plural(n.alertas, 'alerta', 'alertas'), plural(n.apps, 'app', 'apps'),
+  plural(n.conexoes, 'conexão', 'conexões')].join(', ');
+async function exportarCopiar(btn) {
+  try {
+    const r = await textoExportar(btn);
+    await copiarTexto(r.texto.replace(/^\ufeff/, ''));
+    fecharExportar();
+    toast(`Atividade copiada (${resumoExportado(r.n)}). É só colar onde quiser.`);
+  } catch (e) { erroToast(e); }
+}
+async function exportarSalvar(btn) {
+  try {
+    const r = await textoExportar(btn);
+    const onde = await salvarArquivo(r.nome, r.texto, r.nome.endsWith('.csv') ? 'text/csv' : 'text/markdown');
+    if (onde === null) return;
+    fecharExportar();
+    avisarSalvo(onde, 'Atividade');
   } catch (e) { erroToast(e); }
 }
 
@@ -1481,6 +1513,11 @@ async function carregarConfig() {
     $('#cfg-notif').setAttribute('aria-checked', String(!!p.notificacoes));
     $('#cfg-medios').setAttribute('aria-checked', String(!!p.notificarMedios));
     $('#cfg-medios').setAttribute('aria-disabled', String(!p.notificacoes));
+    document.querySelectorAll('[data-aviso]').forEach((b) => b.setAttribute('aria-checked', String(p[b.dataset.aviso] !== false)));
+    $('#cfg-mcp').setAttribute('aria-checked', String(!!p.mcp));
+    const mcp = NATIVO.mcp ? await NATIVO.mcp().catch(() => null) : null;
+    $('#cfg-mcp-como').hidden = !(mcp && p.mcp);
+    $('#cfg-mcp-cmd').textContent = mcp ? mcp.comando : '';
     $$('#cfg-tema button').forEach((b) => {
       b.classList.toggle('on', b.dataset.t === p.tema);
       b.setAttribute('aria-checked', String(b.dataset.t === p.tema));
@@ -1514,27 +1551,10 @@ async function salvarPrefs(mudanca) {
   } catch (e) { erroToast(e); }
 }
 
-// ------------------------------------------------------------------ notificações do Windows
-let notificadoAte = null;
-async function notificarAlertas() {
-  if (!NATIVO || !S.mon) return;
-  const al = S.mon.alertas || [];
-  const maxId = Math.max(0, ...al.map((a) => a.id));
-  if (notificadoAte === null) { notificadoAte = maxId; return; } // não avisa o que já existia ao abrir
-  const p = S.prefs || { notificacoes: true, notificarMedios: true };
-  const novos = al.filter((a) => a.id > notificadoAte && (a.sev === 'alta' || (a.sev === 'media' && p.notificarMedios)));
-  notificadoAte = Math.max(notificadoAte, maxId);
-  if (!novos.length || !p.notificacoes) return;
-  const olhando = S.pagina === 'atividade' && (await NATIVO.janelaVisivel());
-  if (olhando) return;
-  const a = novos[novos.length - 1];
-  NATIVO.notificar(novos.length > 1 ? `Vigia: ${novos.length} alertas novos` : `Vigia: ${a.sev === 'alta' ? 'alerta grave' : 'atenção'}`, a.msg);
-}
-
 // ------------------------------------------------------------------ ligações
 function ligar() {
   document.body.classList.toggle('web', !NATIVO);
-  $$('.nav [data-page]').forEach((b) => { b.onclick = () => (b.dataset.aba ? abrirLogs(b.dataset.aba) : abrirPagina(b.dataset.page)); });
+  $$('.nav [data-page]').forEach((b) => { b.onclick = () => (b.dataset.aba ? abrirSecao(b.dataset.page, b.dataset.aba) : abrirPagina(b.dataset.page)); });
   $$('.nav .grupo-t').forEach((b) => { b.onclick = () => alternarGrupo(b.closest('.grupo')); });
   document.addEventListener('click', (e) => { if (e.target.closest('[data-ativar]')) ativarBloqueio(); });
 
@@ -1608,6 +1628,20 @@ function ligar() {
   $$('#rel [data-fechar]').forEach((b) => { b.onclick = fecharRelatorio; });
   $('#rel-copiar').onclick = (e) => relatorioCopiar(e.currentTarget);
   $('#rel-salvar').onclick = (e) => relatorioSalvar(e.currentTarget);
+  $('#btn-exportar').onclick = () => abrirExportar();
+  $('#exp-fundo').onclick = fecharExportar;
+  $$('#exp [data-fechar]').forEach((b) => { b.onclick = fecharExportar; });
+  $('#exp-copiar').onclick = (e) => exportarCopiar(e.currentTarget);
+  $('#exp-salvar').onclick = (e) => exportarSalvar(e.currentTarget);
+  $$('#exp-formato button').forEach((b) => {
+    b.onclick = () => {
+      S.expFormato = b.dataset.f;
+      $$('#exp-formato button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+    };
+  });
+
+  // Rede (portas e conexão), Manutenção, Drivers e Armazenamento: ferramentas.js
+  ligarFerramentas();
 
   // Configurações
   $$('input[name="fechar"]').forEach((r) => { r.onchange = () => salvarPrefs({ fecharParaBandeja: r.value === 'bandeja' }); });
@@ -1617,6 +1651,13 @@ function ligar() {
     salvarPrefs({ notificarMedios: e.currentTarget.getAttribute('aria-checked') !== 'true' });
   };
   $$('#cfg-tema button').forEach((b) => { b.onclick = () => salvarPrefs({ tema: b.dataset.t }); });
+  document.querySelectorAll('[data-aviso]').forEach((b) => {
+    b.onclick = () => salvarPrefs({ [b.dataset.aviso]: b.getAttribute('aria-checked') !== 'true' });
+  });
+  $('#cfg-mcp').onclick = (e) => salvarPrefs({ mcp: e.currentTarget.getAttribute('aria-checked') !== 'true' });
+  $('#cfg-mcp-copiar').onclick = async () => {
+    try { await copiarTexto($('#cfg-mcp-cmd').textContent); toast('Comando copiado.'); } catch (e) { erroToast(e); }
+  };
   $('#btn-dados').onclick = async () => {
     const pasta = (S.status && S.status.dados) || (await NATIVO.info()).dados;
     NATIVO.mostrarArquivo(pasta);
@@ -1633,7 +1674,9 @@ function ligar() {
   document.addEventListener('keydown', (e) => {
     const digitando = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (e.key === 'Escape') {
-      if (!$('#rel').hidden) fecharRelatorio();
+      if (!$('#conf').hidden) fecharConf(false);
+      else if (!$('#rel').hidden) fecharRelatorio();
+      else if (!$('#exp').hidden) fecharExportar();
       else if (!$('#add').hidden) fecharAdd();
       else if (!$('#painel').hidden) fecharPainel();
       return;
@@ -1645,10 +1688,11 @@ function ligar() {
       return;
     }
     if (e.ctrlKey && !e.altKey) {
-      const pag = { 1: 'apps', 2: 'atividade', 3: 'regras', 4: 'investigar', ',': 'config' }[e.key];
-      const logs = { 5: 'resumo', 6: 'eventos', 7: 'historico', 8: 'pc' }[e.key];
+      const pag = { 0: 'inicio', 1: 'apps', 2: 'atividade', 3: 'regras', 4: 'investigar', ',': 'config' }[e.key];
+      const logs = { 5: 'resumo', 6: 'eventos', 7: 'historico' }[e.key];
       if (pag) { e.preventDefault(); abrirPagina(pag); }
       if (logs) { e.preventDefault(); abrirLogs(logs); }
+      if (e.key === '8') { e.preventDefault(); abrirSecao('pc', 'ficha'); }
     }
   });
 }
@@ -1664,8 +1708,19 @@ window.addEventListener('hashchange', () => { if (/p=/.test(location.hash)) loca
   try { await carregarStatus(); } catch (e) { if (e.message !== 'sessão') erroToast(e); return; }
   carregarApps();
   atualizarMonitor();
-  // Na Atividade, ou com a janela escondida na bandeja (pra notificar rápido): a cada 2 s.
-  setInterval(() => { if (S.pagina === 'atividade' || document.hidden) atualizarMonitor(); }, 2000);
+  if (NATIVO && NATIVO.aoAbrir) {
+    NATIVO.aoAbrir((ir) => { if (ir && ir.page) abrirSecao(ir.page, ir.aba); });
+    NATIVO.aoAviso((a) => toast([a.titulo, a.corpo].filter(Boolean).join(': '), a.ir && a.ir.page
+      ? { acao: { texto: 'Ver', fn: () => abrirSecao(a.ir.page, a.ir.aba) } } : {}));
+  }
+  const ini = NATIVO && NATIVO.paginaInicial ? await NATIVO.paginaInicial().catch(() => null) : null;
+  if (ini && ini.page) abrirSecao(ini.page, ini.aba); else abrirPagina('inicio');
+  // Só com a janela à vista: escondida (minimizada), quem avisa das novidades é o processo
+  // principal do app, então a página não precisa perguntar nada ao motor.
+  setInterval(() => { if (S.pagina === 'atividade' && !document.hidden) atualizarMonitor(); }, 2000);
   setInterval(() => { if (S.pagina !== 'atividade' && !document.hidden) atualizarMonitor(); }, 8000);
-  setInterval(() => carregarStatus().catch(() => {}), 15000);
+  setInterval(() => { if (!document.hidden) carregarStatus().catch(() => {}); }, 15000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { carregarStatus().catch(() => {}); atualizarMonitor(); }
+  });
 }());

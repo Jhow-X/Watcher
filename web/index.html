@@ -6,6 +6,8 @@
 <meta name="color-scheme" content="dark light">
 <title>Vigia — firewall de apps</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/ferramentas.js" defer></script>
+<script src="/pc.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -18,10 +20,16 @@
     </div>
 
     <nav class="nav" aria-label="Seções">
+      <div class="nav-topo">
+        <button data-page="inicio" class="on" title="Início: o que pede atenção no PC (Ctrl+0)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h3.5v-6h3v6H17a1.5 1.5 0 0 0 1.5-1.5V9.5"/></svg>
+          <span>Início</span><em id="nav-n-inicio" class="badge" hidden></em>
+        </button>
+      </div>
       <div class="grupo" data-grupo="rede">
         <button class="grupo-t" aria-expanded="true" aria-controls="g-rede"><span>Rede</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
         <div class="grupo-itens" id="g-rede">
-          <button data-page="apps" class="on" title="Apps (Ctrl+1)">
+          <button data-page="apps" title="Apps (Ctrl+1)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
             <span>Apps</span><em id="nav-n-apps" class="cnt"></em>
           </button>
@@ -36,6 +44,23 @@
           <button data-page="investigar" title="Investigar (Ctrl+4)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
             <span>Investigar</span>
+          </button>
+          <button data-page="portas" title="Portas abertas: quem aceita conexões">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20.5V5a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 5v15.5"/><path d="M3 20.5h18"/><path d="M12 3.5v17l-7-2.2"/><circle cx="9.5" cy="12" r=".9"/></svg>
+            <span>Portas abertas</span>
+          </button>
+          <button data-page="conexao" title="Monitor da conexão com a internet">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path d="M8.7 16a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19.2" r="1.1"/></svg>
+            <span>Conexão</span>
+          </button>
+        </div>
+      </div>
+      <div class="grupo" data-grupo="priv">
+        <button class="grupo-t" aria-expanded="true" aria-controls="g-priv"><span>Privacidade</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="grupo-itens" id="g-priv">
+          <button data-page="privacidade" title="Quem usou a câmera, o microfone, a localização e a captura de tela">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>
+            <span>Câmera e microfone</span><em id="nav-n-priv" class="badge" hidden></em>
           </button>
         </div>
       </div>
@@ -54,9 +79,61 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4.5v3.5h3.5"/><path d="M12 8v4.2l2.8 1.8"/></svg>
             <span>Histórico</span>
           </button>
-          <button data-page="logs" data-aba="pc" title="Este computador (Ctrl+8)">
+        </div>
+      </div>
+      <div class="grupo" data-grupo="pc">
+        <button class="grupo-t" aria-expanded="true" aria-controls="g-pc"><span>Este PC</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="grupo-itens" id="g-pc">
+          <button data-page="pc" data-aba="ficha" title="O que tem dentro do PC e o que está abaixo do que ele aguenta (Ctrl+8)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="11" rx="1.6"/><path d="M9 19.5h6M12 15.5v4"/></svg>
-            <span>Este computador</span>
+            <span>Ficha do PC</span><em id="nav-n-ficha" class="cnt"></em>
+          </button>
+          <button data-page="pc" data-aba="boot" title="Por que o PC demorou pra ligar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M7 6.3a7.5 7.5 0 1 0 10 0"/></svg>
+            <span>Inicialização</span>
+          </button>
+        </div>
+      </div>
+      <div class="grupo" data-grupo="manut">
+        <button class="grupo-t" aria-expanded="true" aria-controls="g-manut"><span>Manutenção</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="grupo-itens" id="g-manut">
+          <button data-page="manut" data-aba="testes" title="Testes e reparos do Windows (SFC, DISM, CHKDSK, memória)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5L4 16.7a1.9 1.9 0 0 0 2.7 2.7l5.2-5.2a4 4 0 0 0 5-5.3l-2.4 2.4-2.3-.4-.4-2.3Z"/></svg>
+            <span>Testes</span><em id="nav-n-testes" class="cnt"></em>
+          </button>
+          <button data-page="manut" data-aba="limpeza" title="O que o Windows acumula e dá pra apagar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5"/><path d="M10 11v6M14 11v6"/></svg>
+            <span>Limpeza</span>
+          </button>
+        </div>
+      </div>
+      <div class="grupo" data-grupo="drivers">
+        <button class="grupo-t" aria-expanded="true" aria-controls="g-drivers"><span>Drivers</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="grupo-itens" id="g-drivers">
+          <button data-page="drivers" data-aba="problemas" title="Dispositivos com problema">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4L12 4Z"/><path d="M12 10v4.5"/><circle cx="12" cy="17" r=".9"/></svg>
+            <span>Com problema</span><em id="nav-n-drv" class="badge" hidden></em>
+          </button>
+          <button data-page="drivers" data-aba="instalados" title="Drivers instalados">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21"/></svg>
+            <span>Instalados</span>
+          </button>
+          <button data-page="drivers" data-aba="pacotes" title="Versões de drivers guardadas pelo Windows">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 8 4-8 4-8-4 8-4Z"/><path d="m4 12 8 4 8-4M4 16.5l8 4 8-4"/></svg>
+            <span>Versões antigas</span>
+          </button>
+        </div>
+      </div>
+      <div class="grupo" data-grupo="armaz">
+        <button class="grupo-t" aria-expanded="true" aria-controls="g-armaz"><span>Armazenamento</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="grupo-itens" id="g-armaz">
+          <button data-page="armaz" data-aba="espaco" title="O que está ocupando espaço">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5H12V3.5Z"/><path d="M15 3.8A8.5 8.5 0 0 1 20.2 9H15V3.8Z"/></svg>
+            <span>Espaço</span>
+          </button>
+          <button data-page="armaz" data-aba="saude" title="Saúde dos discos (desgaste, temperatura, erros)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M7 12h2.5l1.5-3 2 6 1.5-3H17"/></svg>
+            <span>Saúde dos discos</span>
           </button>
         </div>
       </div>
@@ -78,8 +155,50 @@
   <main class="main">
     <div id="aviso" class="aviso" hidden></div>
 
+    <!-- ============================== INÍCIO -->
+    <section id="page-inicio" class="page on" aria-labelledby="t-inicio">
+      <header class="ph">
+        <div>
+          <h1 id="t-inicio">Início</h1>
+          <p id="inicio-sub">O que pede atenção no seu PC, num lugar só.</p>
+        </div>
+        <div class="ph-acoes"><button id="inicio-atualizar" class="btn ghost">Atualizar</button></div>
+      </header>
+      <div id="inicio-corpo"></div>
+    </section>
+
+    <!-- ============================== PRIVACIDADE -->
+    <section id="page-privacidade" class="page" aria-labelledby="t-privacidade">
+      <header class="ph">
+        <div>
+          <p class="kicker">Privacidade</p>
+          <h1 id="t-privacidade">Câmera e microfone</h1>
+          <p>Quais apps usaram a câmera, o microfone, a localização e a captura de tela, e quando.</p>
+        </div>
+        <div class="ph-acoes"><button id="priv-atualizar" class="btn ghost">Atualizar</button></div>
+      </header>
+      <div id="priv-corpo"></div>
+    </section>
+
+    <!-- ============================== ESTE PC -->
+    <section id="page-pc" class="page" aria-labelledby="t-pc">
+      <header class="ph">
+        <div>
+          <p class="kicker">Este PC</p>
+          <h1 id="t-pc">Ficha do PC</h1>
+          <p id="pc-sub"></p>
+        </div>
+        <div class="ph-acoes">
+          <button id="pc-atualizar" class="btn ghost">Atualizar</button>
+          <button id="pc-copiar" class="btn primary" disabled>Copiar ficha</button>
+        </div>
+      </header>
+      <div class="aba-painel" data-painel="ficha"><div id="pc-ficha"></div></div>
+      <div class="aba-painel" data-painel="boot" hidden><div id="pc-boot"></div></div>
+    </section>
+
     <!-- ============================== APPS -->
-    <section id="page-apps" class="page on" aria-labelledby="t-apps">
+    <section id="page-apps" class="page" aria-labelledby="t-apps">
       <header class="ph">
         <div>
           <h1 id="t-apps">Apps</h1>
@@ -117,6 +236,7 @@
         </div>
         <div class="ph-acoes">
           <span id="modo" class="modo"></span>
+          <button id="btn-exportar" class="btn ghost">Exportar…</button>
           <button id="btn-pausar" class="btn ghost" aria-pressed="false">Pausar</button>
         </div>
       </header>
@@ -124,7 +244,7 @@
       <div class="bloco">
         <div class="bloco-h">
           <h2>Alertas</h2>
-          <label class="chk"><input type="checkbox" id="ver-info"> mostrar avisos de início de app</label>
+          <label class="chk"><input type="checkbox" id="ver-info"> mostrar informativos</label>
           <span class="grow"></span>
           <button id="btn-limpar" class="btn ghost sm">Limpar alertas</button>
         </div>
@@ -310,14 +430,84 @@
           <div id="logs-hist"></div>
         </div>
 
-        <!-- Este computador -->
-        <div class="aba-painel" data-painel="pc" hidden>
-          <div id="logs-pc" class="pc-grade"></div>
-        </div>
       </div>
     </section>
 
     <!-- ============================== CONFIGURAÇÕES -->
+    <!-- ============================== PORTAS ABERTAS -->
+    <section id="page-portas" class="page" aria-labelledby="t-portas">
+      <header class="ph">
+        <div>
+          <p class="kicker">Rede</p>
+          <h1 id="t-portas">Portas abertas</h1>
+          <p>Os programas que esperam conexões, de dentro do PC ou da rede.</p>
+        </div>
+        <div class="ph-acoes"><button id="portas-atualizar" class="btn ghost">Atualizar</button></div>
+      </header>
+      <div id="portas-corpo"></div>
+    </section>
+
+    <!-- ============================== CONEXÃO -->
+    <section id="page-conexao" class="page" aria-labelledby="t-conexao">
+      <header class="ph">
+        <div>
+          <p class="kicker">Rede</p>
+          <h1 id="t-conexao">Conexão</h1>
+          <p>Quando a internet caiu, por quanto tempo e de quem foi a culpa.</p>
+        </div>
+      </header>
+      <div id="conexao-corpo"></div>
+    </section>
+
+    <!-- ============================== MANUTENÇÃO -->
+    <section id="page-manut" class="page" aria-labelledby="t-manut">
+      <header class="ph">
+        <div>
+          <p class="kicker">Manutenção</p>
+          <h1 id="t-manut">Testes do Windows</h1>
+          <p id="manut-sub"></p>
+        </div>
+        <div class="ph-acoes"><button id="manut-atualizar" class="btn ghost">Atualizar</button></div>
+      </header>
+      <div class="aba-painel" data-painel="testes"><div id="manut-testes"></div></div>
+      <div class="aba-painel" data-painel="limpeza" hidden><div id="manut-limpeza"></div></div>
+    </section>
+
+    <!-- ============================== DRIVERS -->
+    <section id="page-drivers" class="page" aria-labelledby="t-drivers">
+      <header class="ph">
+        <div>
+          <p class="kicker">Drivers</p>
+          <h1 id="t-drivers">Dispositivos com problema</h1>
+          <p id="drivers-sub"></p>
+        </div>
+      </header>
+      <div class="aba-painel" data-painel="problemas"><div id="drv-problemas"></div></div>
+      <div class="aba-painel" data-painel="instalados" hidden><div id="drv-instalados"></div></div>
+      <div class="aba-painel" data-painel="pacotes" hidden><div id="drv-pacotes"></div></div>
+    </section>
+
+    <!-- ============================== ARMAZENAMENTO -->
+    <section id="page-armaz" class="page" aria-labelledby="t-armaz">
+      <header class="ph">
+        <div>
+          <p class="kicker">Armazenamento</p>
+          <h1 id="t-armaz">Espaço</h1>
+          <p id="armaz-sub"></p>
+        </div>
+      </header>
+      <div class="aba-painel" data-painel="espaco">
+        <div id="armaz-volumes"></div>
+        <div class="bloco">
+          <div class="bloco-h wrap"><h2>O que está ocupando</h2><span class="grow"></span>
+            <label class="sr" for="analise-unidade">Disco</label><select id="analise-unidade"></select>
+            <button id="analise-ok" class="btn primary sm">Analisar</button></div>
+          <div id="analise"></div>
+        </div>
+      </div>
+      <div class="aba-painel" data-painel="saude" hidden><div id="armaz-saude"></div></div>
+    </section>
+
     <section id="page-config" class="page" aria-labelledby="t-config">
       <header class="ph">
         <div>
@@ -347,6 +537,52 @@
         <div class="cfg-linha">
           <span><b>Incluir alertas de atenção</b><small>Desligado, só os alertas graves viram notificação.</small></span>
           <button class="switch" role="switch" id="cfg-medios" aria-checked="true" aria-label="Incluir alertas de atenção"></button>
+        </div>
+      </div>
+
+      <div class="bloco cfg so-app">
+        <h2>Avisos do PC</h2>
+        <p class="txt">Notificações do Windows quando algo importante acontece no PC, mesmo com a janela fechada.</p>
+        <div class="cfg-linha">
+          <span><b>Disco quase cheio</b><small>Quando um disco passa de 90% usado.</small></span>
+          <button class="switch" role="switch" data-aviso="avisoDisco" aria-checked="true" aria-label="Disco quase cheio"></button>
+        </div>
+        <div class="cfg-linha">
+          <span><b>Saúde dos discos</b><small>Quando um disco deixa de estar saudável, tem erros novos ou o SSD passa de 70% ou 90% de desgaste.</small></span>
+          <button class="switch" role="switch" data-aviso="avisoSsd" aria-checked="true" aria-label="Saúde dos discos"></button>
+        </div>
+        <div class="cfg-linha">
+          <span><b>Dispositivo com problema</b><small>Quando aparece um triângulo amarelo novo no Gerenciador de Dispositivos.</small></span>
+          <button class="switch" role="switch" data-aviso="avisoDispositivo" aria-checked="true" aria-label="Dispositivo com problema"></button>
+        </div>
+        <div class="cfg-linha">
+          <span><b>Queda de internet</b><small>Quando a internet volta depois de cair por 1 minuto ou mais.</small></span>
+          <button class="switch" role="switch" data-aviso="avisoInternet" aria-checked="true" aria-label="Queda de internet"></button>
+        </div>
+        <div class="cfg-linha">
+          <span><b>Desligamento repentino ou tela azul</b><small>Quando o PC volta depois de desligar sozinho.</small></span>
+          <button class="switch" role="switch" data-aviso="avisoDesligamento" aria-checked="true" aria-label="Desligamento repentino"></button>
+        </div>
+        <div class="cfg-linha">
+          <span><b>Teste do Windows terminou</b><small>Quando um SFC, DISM ou CHKDSK acaba.</small></span>
+          <button class="switch" role="switch" data-aviso="avisoTarefa" aria-checked="true" aria-label="Teste terminou"></button>
+        </div>
+      </div>
+
+      <div class="bloco cfg so-app">
+        <h2>Assistente de IA (MCP)</h2>
+        <p class="txt">Deixa um assistente de IA que aceita MCP consultar o Vigia direto, sem controlar a sua tela:
+          status, alertas, atividade de rede, logs, ficha do PC e mais. Ele também pode vigiar apps e pedir
+          pra bloquear, liberar, parar de vigiar ou apagar alertas: esses pedidos sempre abrem uma janela do
+          Vigia pra você dizer Sim ou Não. Limpeza, drivers e reparos do Windows ficam de fora.</p>
+        <div class="cfg-linha">
+          <span><b>Permitir assistentes de IA</b><small>O app grava um acesso próprio (muda toda vez que o Vigia abre) numa pasta só do seu usuário.</small></span>
+          <button class="switch" role="switch" id="cfg-mcp" aria-checked="false" aria-label="Permitir assistentes de IA"></button>
+        </div>
+        <div id="cfg-mcp-como" hidden>
+          <p class="txt">Pra conectar, cadastre no assistente um servidor MCP do tipo stdio com este comando:</p>
+          <div class="cmd" id="cfg-mcp-cmd"></div>
+          <div class="linha-btn"><button id="cfg-mcp-copiar" class="btn ghost sm">Copiar comando</button></div>
         </div>
       </div>
 
@@ -404,6 +640,43 @@
   </footer>
 </div>
 
+<!-- ============================== EXPORTAR ATIVIDADE DE REDE -->
+<div id="exp-fundo" class="fundo" hidden></div>
+<div id="exp" class="modal" role="dialog" aria-modal="true" aria-labelledby="exp-t" hidden>
+  <header><h2 id="exp-t">Exportar atividade de rede</h2><button class="x" data-fechar aria-label="Fechar">×</button></header>
+  <p class="txt">Os alertas, o que cada app vigiado abriu e com quem conversou, e as conexões abertas agora.
+    Em texto pra ler ou mandar pra alguém, ou em planilha pra filtrar no Excel.</p>
+  <label class="campo">App
+    <select id="exp-app"><option value="">Todos os apps vigiados</option></select>
+  </label>
+  <div class="campo">Incluir
+    <label class="chk"><input type="checkbox" id="exp-alertas" checked> Alertas</label>
+    <label class="chk"><input type="checkbox" id="exp-apps" checked> O que os apps vigiados abriram e onde conectaram</label>
+  </div>
+  <label class="campo">Conexões abertas agora
+    <select id="exp-con">
+      <option value="nenhuma">Não incluir</option>
+      <option value="marcadas" selected>Só as dos apps vigiados</option>
+      <option value="internet">As com a internet</option>
+      <option value="todas">Todas</option>
+    </select>
+  </label>
+  <div class="campo">Formato
+    <div class="seg" id="exp-formato" role="group" aria-label="Formato do arquivo">
+      <button data-f="md" class="on" aria-pressed="true">Texto (relatório)</button>
+      <button data-f="csv" aria-pressed="false">Planilha (CSV)</button>
+    </div>
+  </div>
+  <label class="chk grande"><input type="checkbox" id="exp-anon" checked>
+    <span><b>Esconder meu nome de usuário e o nome do computador</b><small>Troca por &lt;usuário&gt; e &lt;computador&gt; nos caminhos.</small></span></label>
+  <p id="exp-info" class="dica"></p>
+  <footer>
+    <button class="btn ghost" data-fechar>Cancelar</button>
+    <button id="exp-copiar" class="btn ghost">Copiar</button>
+    <button id="exp-salvar" class="btn primary">Salvar arquivo…</button>
+  </footer>
+</div>
+
 <!-- ============================== ADICIONAR APP -->
 <div id="add-fundo" class="fundo" hidden></div>
 <div id="add" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-t" hidden>
@@ -425,6 +698,14 @@
     <span><b>Começar a vigiar agora</b><small>Você vê na hora o que ele abrir e com quem conversar.</small></span></label>
   <p class="dica">Um .exe vale só pra aquele programa (e o que ele iniciar). Uma pasta vale pra todos os .exe dentro dela.</p>
   <footer><button class="btn ghost" data-fechar>Cancelar</button><button id="add-ok" class="btn primary">Adicionar</button></footer>
+</div>
+
+<!-- ============================== CONFIRMAÇÃO (limpeza, reparos, drivers) -->
+<div id="conf-fundo" class="fundo" hidden></div>
+<div id="conf" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="conf-t" hidden>
+  <header><h2 id="conf-t"></h2><button class="x" data-fechar aria-label="Fechar">×</button></header>
+  <div id="conf-corpo" class="conf-corpo"></div>
+  <footer><button class="btn ghost" data-fechar>Cancelar</button><button id="conf-ok" class="btn primary">Confirmar</button></footer>
 </div>
 
 <div id="soltar" class="soltar" hidden><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Solte pra adicionar e vigiar</div></div>

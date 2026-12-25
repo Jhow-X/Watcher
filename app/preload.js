@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('vigiaNative', {
   // Modo leitura -> pede admin ao Windows e reabre o motor.
   pedirAdmin: () => ipcRenderer.invoke('vigia:admin'),
   info: () => ipcRenderer.invoke('vigia:info'),
+  // Assistente de IA (MCP): se está ligado e o comando do servidor MCP.
+  mcp: () => ipcRenderer.invoke('vigia:mcp'),
   icone: (arquivo) => ipcRenderer.invoke('vigia:icone', arquivo),
   mostrarArquivo: (arquivo) => ipcRenderer.send('vigia:mostrar-arquivo', arquivo),
   // Relatório de travamentos.
@@ -26,4 +28,11 @@ contextBridge.exposeInMainWorld('vigiaNative', {
   salvarTexto: (nome, texto) => ipcRenderer.invoke('vigia:salvar-texto', nome, texto),
   // Mensagens da tela de carregamento.
   aoCarregar: (fn) => ipcRenderer.on('vigia:carregando', (_e, msg) => fn(String(msg))),
+  // Sessão com o motor (o processo principal pareia; a janela pode fechar e abrir de novo).
+  sessao: () => ipcRenderer.invoke('vigia:sessao'),
+  // Avisa em que página está (pra não notificar o que você já está vendo).
+  pagina: (p) => ipcRenderer.send('vigia:pagina', p),
+  paginaInicial: () => ipcRenderer.invoke('vigia:pagina-inicial'),
+  aoAbrir: (fn) => ipcRenderer.on('vigia:abrir', (_e, ir) => fn(ir)),
+  aoAviso: (fn) => ipcRenderer.on('vigia:aviso', (_e, a) => fn(a)),
 });
