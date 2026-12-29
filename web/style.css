@@ -750,3 +750,34 @@ body:not(.web) .so-web { display: none !important; }
 .campo .seg { align-self: flex-start; }
 .alerta .topo .alerta-cat { color: var(--text); font-size: 12.5px; }
 .alerta .alerta-porque { margin: 2px 0 0; }
+
+/* Verificar vírus */
+.av-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.av-caminho { flex: 1 1 320px; min-width: 0; height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2);
+  background: var(--bg); font-family: var(--mono); font-size: 13px; color: var(--text); }
+.av-caminho:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
+.av-caminho:disabled { opacity: .5; }
+.av-rodando { display: flex; gap: 12px; align-items: center; padding: 11px 14px; border-radius: 10px; background: var(--info-soft); margin: 12px 0 0; }
+#av-apps .av-rodando { margin: 0 0 12px; }
+.av-rodando .tx { flex: 1; min-width: 0; }
+.av-rodando p { margin: 2px 0 0; color: var(--text-2); font-size: 13px; }
+.av-fila { margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#av-apps .av-fila { margin: 0 0 10px; }
+.av-resultado { margin-top: 14px; }
+.av-resultado .veredito { margin-bottom: 10px; }
+.av-ameaca .tx > b { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.av-ameaca .tx > p + p { margin-top: 6px; }
+.av-ameaca .av-tec { overflow-wrap: anywhere; }
+.av-ameaca .linha-btn { margin-top: 8px; }
+.pista.info { border-left-color: var(--info); }
+
+/* Versão nova (barra lateral) */
+.nova-versao { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); color: var(--text);
+  border-radius: var(--radius); padding: 10px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.nova-versao b { color: var(--accent); font-size: 13.5px; }
+.nova-versao small { color: var(--text-2); }
+.nova-versao:hover { border-color: var(--accent); }
+.nova-versao:focus-visible { outline: none; box-shadow: var(--focus); }
+#av-apps .tbl .sub, #av-hist .tbl .sub { max-width: 240px; }
+#av-apps .tbl td:last-child { width: 1%; }

@@ -6,7 +6,8 @@ Tudo bem leve, de tempos em tempos (nada roda o tempo todo):
   só (uns poucos décimos de segundo de processador);
 - saúde dos SSDs: a cada 6 h;
 - drivers com falha de segurança conhecida e versões antigas guardadas: a cada 12 h;
-- tempo da última inicialização: logo depois de abrir e a cada 6 h.
+- tempo da última inicialização: logo depois de abrir e a cada 6 h;
+- situação do antivírus (Defender ligado, lista de vírus em dia): a cada 3 h.
 A tela Início só lê o que já foi medido.
 
 Os avisos (notificações do Windows) ficam numa fila; quem mostra é o app (processo principal),
@@ -52,7 +53,8 @@ Out-Json @{ discos = $out }
 
 # Cada verificação: (nome, primeira vez depois de abrir, de quanto em quanto tempo), em segundos.
 AGENDA = (("discos", 5, 600), ("fundo", 20, 1800), ("ssd", 90, 6 * 3600),
-          ("boot", 180, 6 * 3600), ("ficha", 240, 24 * 3600), ("drivers", 300, 12 * 3600))
+          ("boot", 180, 6 * 3600), ("ficha", 240, 24 * 3600), ("drivers", 300, 12 * 3600),
+          ("antivirus", 60, 3 * 3600))
 
 
 class Avisos:
@@ -258,6 +260,9 @@ class Avisos:
 
     def _boot(self):
         self.r["boot"] = self.vigia.inicializacao_ver()
+
+    def _antivirus(self):
+        self.r["antivirus"] = self.vigia.antivirus.status(forcar=True)
 
     def _ficha(self):
         self.r["ficha"] = self.vigia.ficha.ver()

@@ -128,7 +128,8 @@ def _caminho_real(c):
 
 
 DATAS = {"t", "data", "gerado", "desde", "inicio", "fim", "ult", "prim", "ultimo", "primeiro", "quando", "hora",
-         "visto", "ultima", "primeira", "ate", "instalado", "atualizado"}
+         "visto", "ultima", "primeira", "ate", "instalado", "atualizado", "completa", "lista_t", "proxima", "pedido",
+         "agora"}
 
 
 def _sem_cmd(x, chave=None):
@@ -484,6 +485,11 @@ FERRAMENTAS = [
     ("vigia_armazenamento", "Espaço dos discos, o que dá pra limpar, e a saúde dos discos (SMART, desgaste do SSD).",
      _obj({"saude": {"type": "boolean", "description": "Incluir a saúde dos discos (padrão sim)."}}),
      t_armazenamento, LER),
+    ("vigia_antivirus", "Verificação de vírus feita pelo Microsoft Defender: se o antivírus está ativo e com a lista "
+     "de vírus em dia, a situação de cada app vigiado (o Vigia verifica a pasta deles sozinho), o que está sendo "
+     "verificado agora e o histórico com as ameaças encontradas (tipo, gravidade, se o arquivo foi isolado). "
+     "Só consulta: pra verificar uma pasta, a pessoa usa a tela Verificar vírus do Vigia.",
+     _obj(), _get("/api/antivirus"), LER),
     ("vigia_manutencao", "Histórico dos testes do Windows (SFC, DISM, CHKDSK) e se tem um rodando. Só consulta.",
      _obj(), _get("/api/manutencao"), LER),
     ("vigia_vigiar", "Começa a vigiar um app: o Vigia passa a anotar tudo que ele abre e com quem conversa.",

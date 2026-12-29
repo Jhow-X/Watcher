@@ -22,7 +22,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import (VERSAO, apps, armazenamento, audit, avisos, dados, drivers, ficha, firewall, inicializacao, manutencao,
+from . import (VERSAO, antivirus, apps, armazenamento, audit, avisos, dados, drivers, ficha, firewall, inicializacao, manutencao,
                privacidade, ps, rede, relatorio_rede, sistema, winapi)
 from .config import Config
 from .monitor import Monitor
@@ -139,7 +139,11 @@ class Vigia:
         self.avisos = avisos.Avisos(pasta, self)
         self.conexao.ao_cair = self._ao_cair_internet
         self.manut.ao_terminar = self._ao_terminar_teste
+        self.antivirus = antivirus.Antivirus(privado, lambda: self.cfg.get("vigiados"), self.monitor.exes_derivados,
+                                             auto=lambda: self.cfg.get("antivirus_auto") is not False,
+                                             ao_terminar=self._ao_terminar_verificacao)
         self.avisos.iniciar()
+        self.antivirus.iniciar()
         threading.Thread(target=self._warm, daemon=True).start()
 
     # ------------------------------------------------------------ avisos
@@ -156,6 +160,33 @@ class Vigia:
     def _ao_terminar_teste(self, item):
         self.avisos.publicar("tarefa", f"{item.get('titulo') or 'O teste'} terminou",
                              item.get("resumo") or "Veja o resultado no Vigia.", {"page": "manut", "aba": "testes"})
+
+    def _ao_terminar_verificacao(self, h):
+        ir = {"page": "armaz", "aba": "virus"}
+        if h["resultado"] == "ameaca" and h["ameacas"]:
+            am = h["ameacas"]
+            nome = texto_curto(h["nome"], 50)
+            if all(a.get("tipo") == "teste" for a in am):
+                self.avisos.publicar("virus", f"Arquivo de teste de antivírus em {nome}",
+                                     "É inofensivo: o Defender encontrou, então ele está funcionando.", ir)
+                return
+            am = [a for a in am if a.get("tipo") != "teste"]
+            titulo = f"{am[0]['titulo']}: {nome}" if len(am) == 1 else f"{len(am)} ameaças encontradas: {nome}"
+            continua = any(a.get("estado") == "continua" for a in am)
+            self.avisos.publicar("virus", titulo, "O arquivo continua no PC. Clique pra ver o que fazer." if continua else
+                                 "O Defender já isolou o arquivo. Clique pra ver o que era e o que fazer.", ir)
+        elif h["tipo"] == "manual" and h["fim"] - h["t"] >= 60 and h["resultado"] in ("limpo", "erro"):
+            self.avisos.publicar("tarefa", "A verificação de vírus terminou",
+                                 f"Nenhuma ameaça em {texto_curto(h['nome'], 60)}." if h["resultado"] == "limpo"
+                                 else (h.get("erro") or "Não deu pra verificar."), ir)
+
+    def antivirus_auto(self, ligado):
+        self.cfg.set("antivirus_auto", bool(ligado))
+        if ligado:
+            self.antivirus.acordar(conferir_apps=True)
+        else:
+            self.antivirus.limpar_automaticas()
+        return self.antivirus.visao()
 
     def inicializacao_ver(self, atualizar=False):
         return self.boot.ver(atualizar)
@@ -406,6 +437,7 @@ class Vigia:
         vs = [v for v in vs if v["id"] != item["id"]] + [item]
         self.cfg.set("vigiados", vs)
         self._sync_watch()
+        self.antivirus.acordar(conferir_apps=True)  # app novo: verifica a pasta dele
         return item
 
     def unwatch(self, wid):
@@ -475,6 +507,7 @@ class Vigia:
 
     def encerrar(self):
         self.avisos.parar()
+        self.antivirus.parar()
         self.privacidade.parar()
         self.monitor.stop()
         self.conexao.parar_e_gravar()
@@ -510,6 +543,21 @@ class Vigia:
         if graves:
             add("alta", "alertas", f"{len(graves)} {'alerta grave' if len(graves) == 1 else 'alertas graves'} do monitor hoje",
                 graves[-1]["msg"], {"page": "atividade"})
+        # Antivírus e ameaças encontradas (7 dias)
+        av = r.get("antivirus")
+        if av and av.get("sit"):
+            sev = {"bad": "alta", "warn": "media", "info": "info"}.get(av["sit"], "ok")
+            add(sev, "antivirus", av["titulo"], av.get("texto", "") if sev != "ok" else "", {"page": "armaz", "aba": "virus"})
+        rec = self.antivirus.recentes(7)
+        continua = [a for a in rec if a.get("estado") == "continua"]
+        if continua:
+            u = continua[-1]
+            add("alta", "virus", f"{len(continua)} {'ameaça encontrada continua' if len(continua) == 1 else 'ameaças encontradas continuam'} no PC",
+                f"{u['titulo']} em {texto_curto(u['origem'], 60)}.", {"page": "armaz", "aba": "virus"})
+        elif rec:
+            u = rec[-1]
+            add("info", "virus", f"O Defender isolou {len(rec)} {'ameaça' if len(rec) == 1 else 'ameaças'} nos últimos 7 dias",
+                f"A última: {u['titulo']} em {texto_curto(u['origem'], 60)}.", {"page": "armaz", "aba": "virus"})
         # Desligamentos e telas azuis (7 dias)
         if "travamentos" in r:
             # Cada desligamento deixa um evento 41 quando o PC liga de novo (igual aos Logs). Sem
@@ -610,7 +658,7 @@ class Vigia:
         chave = {"fundo": "travamentos"}
         pend = [n for n, _p, _c in avisos.AGENDA if chave.get(n, n) not in r and n + "_erro" not in r]
         nomes = {"discos": "espaço", "fundo": "travamentos e dispositivos", "ssd": "saúde dos discos",
-                 "boot": "inicialização", "ficha": "ficha do PC", "drivers": "drivers"}
+                 "boot": "inicialização", "ficha": "ficha do PC", "drivers": "drivers", "antivirus": "antivírus"}
         return {"itens": itens, "pendentes": [nomes[n] for n in pend], "gerado": agora, "admin": self.admin}
 
     # ------------------------------------------------------------ status
@@ -641,6 +689,7 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/ferramentas.js": ("ferramentas.js", "text/javascript; charset=utf-8"),
     "/pc.js": ("pc.js", "text/javascript; charset=utf-8"),
+    "/antivirus.js": ("antivirus.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -716,7 +765,7 @@ MCP_ROTAS = {
     ("GET", r) for r in (
         "/api/status", "/api/inicio", "/api/apps", "/api/regras", "/api/monitor", "/api/vigiados",
         "/api/sistema", "/api/manutencao", "/api/drivers", "/api/armazenamento", "/api/armazenamento/saude",
-        "/api/portas", "/api/conexao", "/api/inicializacao", "/api/privacidade", "/api/ficha",
+        "/api/portas", "/api/conexao", "/api/inicializacao", "/api/privacidade", "/api/ficha", "/api/antivirus",
     )
 } | {
     ("POST", r) for r in (
@@ -784,6 +833,7 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
         "/api/inicializacao": lambda q, body: state.inicializacao_ver(q.get("atualizar") == "1"),
         "/api/privacidade": lambda q, body: state.privacidade.ver(),
         "/api/ficha": lambda q, body: state.ficha.ver(q.get("atualizar") == "1"),
+        "/api/antivirus": lambda q, body: state.antivirus.visao(),
     }
 
     def _int(v, padrao):
@@ -896,6 +946,10 @@ def make_server(port, admin, first_code=None, pasta=None, importar_de=None, modo
         "/api/armazenamento/analisar": lambda body: state.armaz.analisar(b(body).get("unidade")),
         "/api/portas/bloquear": lambda body: state.portas_bloquear(b(body).get("caminho")),
         "/api/conexao/ligar": lambda body: state.conexao_ligar(bool(b(body).get("ligado"))),
+        "/api/antivirus/verificar": lambda body: state.antivirus.verificar(b(body).get("caminho")),
+        "/api/antivirus/verificar-app": lambda body: state.antivirus.verificar_app(b(body).get("id")),
+        "/api/antivirus/cancelar": lambda body: state.antivirus.cancelar(_int(b(body).get("id"), 0)),
+        "/api/antivirus/auto": lambda body: state.antivirus_auto(b(body).get("ligado") is True),
         "/api/mcp/token": lambda body: {"token": sessions.novo_mcp()},
         "/api/mcp/revogar": lambda body: sessions.revogar_mcp() or {"ok": True},
         "/api/encerrar": lambda body: _shutdown(),

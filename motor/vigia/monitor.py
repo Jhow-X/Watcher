@@ -398,6 +398,16 @@ class Monitor:
                 if par is not None and par.watch:
                     p.watch, p.depth = par.watch, par.depth + 1
 
+    def exes_derivados(self):
+        """Programas que os apps vigiados abriram de fora da pasta deles (pra verificação de vírus):
+        {caminho normalizado: (caminho, id do app)}."""
+        out = {}
+        with self.lock:
+            for p in self.procs.values():
+                if p.watch and p.depth > 0 and p.path:
+                    out.setdefault(norm(p.path), (p.path, p.watch))
+        return out
+
     def _match(self, path):
         if not path:
             return None

@@ -31,8 +31,8 @@ por eles.
   abaixo da velocidade…), cada item com o botão pra tela certa.
 - **Avisos do PC:** notificações do Windows, mesmo com a janela fechada, quando um disco passa de
   90%, um disco perde a saúde, aparece um dispositivo com problema, a internet cai, o PC volta de
-  um desligamento repentino ou um teste do Windows termina. Cada aviso liga e desliga nas
-  Configurações.
+  um desligamento repentino, um teste do Windows termina ou o Defender acha um vírus numa
+  verificação do Vigia. Cada aviso liga e desliga nas Configurações.
 - **Ficha do PC:** as peças (placa, BIOS, processador, memória pente por pente, vídeo, discos) e o
   que está configurado abaixo do que o PC aguenta: memória sem o perfil XMP/EXPO, pentes nos slots
   errados, virtualização ou Secure Boot desligados, BIOS e driver de vídeo velhos. O botão
@@ -42,20 +42,48 @@ por eles.
   lentas e quem atrasou (programa, driver, serviço), segundo o próprio Windows.
 - **Câmera e microfone:** quais apps usaram a câmera, o microfone, a localização e a captura de
   tela, quando, quantas vezes e por quanto tempo, e quem está usando agora.
+- **Verificar vírus:** verifica uma pasta ou um arquivo com o **Microsoft Defender** (o antivírus
+  que já vem no Windows) e explica o resultado em português: o que é cada ameaça, se é grave e o
+  que fazer. Os **apps vigiados são verificados sozinhos**: todos os programas na primeira vez, depois
+  só os programas novos ou atualizados, e também o que eles abrirem de fora da pasta deles.
+- **Aviso de versão nova:** uma vez por dia o app confere no GitHub se saiu uma versão nova e, se
+  saiu, avisa e abre a página de download. Ele **não se atualiza sozinho**: quem baixa e instala é
+  você.
 
 Tudo que muda o sistema (reparos, limpeza, apagar drivers) pede confirmação antes.
 
 É um app de Windows (`Vigia.exe`, feito com Electron) com um motor em Python que usa só a
 biblioteca padrão, o PowerShell e a API do Windows.
 
-## Requisitos
+## Instalar (jeito fácil)
+
+1. Na aba [**Releases**](https://github.com/Jhow-X/Watcher/releases), baixe o arquivo
+   `Vigia-Setup-x.y.z.exe` da versão mais nova.
+2. Abra o arquivo e siga o assistente (Avançar, Instalar, Concluir). O Windows pede permissão de
+   administrador uma vez, pra instalar em `C:\Program Files\Vigia`.
+3. Quando o Vigia abrir, o Windows pergunta de novo se ele pode fazer alterações: **aceite**. É o
+   que deixa o Vigia mexer no firewall (só o motor roda como administrador; a janela não).
+
+O instalador ainda não tem assinatura digital, então o Windows e o navegador podem avisar que o
+arquivo "não é baixado com frequência" ou mostrar **"O Windows protegeu o computador"**. Nesse
+caso, clique em **Mais informações → Executar assim mesmo**.
+
+- **Atualizar:** quando sair uma versão nova, o Vigia avisa (dá pra desligar em Configurações).
+  Baixe o instalador da versão nova e instale por cima: a lista de apps vigiados e as
+  configurações continuam.
+- **Desinstalar:** *Configurações do Windows → Aplicativos → Aplicativos instalados → Vigia →
+  Desinstalar*. O desinstalador pergunta se você quer remover os bloqueios que o Vigia criou no
+  firewall (se não remover, os programas bloqueados continuam sem internet) e se quer apagar as
+  configurações e o histórico.
+
+## Requisitos (pra gerar a partir do código)
 
 - Windows 10 ou 11 (64 bits)
 - [Node.js](https://nodejs.org/) 20+ só pra gerar o app. O app gerado já leva o Python dentro
   (o `build.js` baixa o Python oficial do python.org e confere o SHA-256).
 - Python 3.9+ só pra rodar a partir do código (`npm start` ou o modo navegador).
 
-## Instalar
+## Instalar a partir do código
 
 ```powershell
 git clone https://github.com/Jhow-X/Watcher.git
@@ -79,6 +107,10 @@ que mexe no firewall) roda como administrador; a janela não.
   instalador apaga a pasta antiga e o motor importa a lista de apps vigiados.
 - Desinstalar: `scripts\instalar.bat -Desinstalar`. As regras de bloqueio continuam no firewall;
   se quiser tirá-las, use antes *Regras → Remover todos os bloqueios do Vigia*.
+
+**Gerar o instalador de um clique** (o `Vigia-Setup-x.y.z.exe` das Releases): instale o
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e`)
+e, depois do `npm run build`, rode `npm run instalador` na pasta `app`. O arquivo sai em `dist\`.
 
 ## Como usar
 
@@ -108,7 +140,8 @@ quais ficaram fechados.
 | **Drivers → Versões antigas** | Os pacotes de driver guardados pelo Windows: os antigos (já tem uma versão mais nova em uso), os sem uso, os de aparelhos desconectados e os em uso. Dá pra apagar os antigos e os sem uso (o Windows recusa os que estiverem em uso). |
 | **Armazenamento → Espaço** | O espaço livre de cada disco e a análise de um disco inteiro: clique numa pasta pra entrar nela, e veja os maiores arquivos. |
 | **Armazenamento → Saúde dos discos** | O que cada disco informa: desgaste, temperatura, horas ligado, erros sem correção e os avisos de disco no log do Windows. Com admin. |
-| **Configurações** | O que acontece ao fechar a janela (**continuar na bandeja** ou **sair**), as notificações (alertas do monitor e cada um dos avisos do PC), o acesso de assistentes de IA (MCP) e o tema claro/escuro. |
+| **Armazenamento → Verificar vírus** | A situação do antivírus (Defender ligado, lista de vírus em dia), a verificação de uma pasta ou arquivo que você escolher, a situação de cada app vigiado, as ameaças encontradas com o que fazer e o histórico. Veja [Verificar vírus](#verificar-vírus). |
+| **Configurações** | O que acontece ao fechar a janela (**continuar na bandeja** ou **sair**), as notificações (alertas do monitor e cada um dos avisos do PC), o aviso de versão nova, o acesso de assistentes de IA (MCP) e o tema claro/escuro. |
 
 Atalhos: `/` busca, `Ctrl+0` Início, `Ctrl+1…7` as telas de Rede e Logs, `Ctrl+8` Ficha do PC, `Ctrl+,` configurações, `Esc` fecha painéis.
 
@@ -169,6 +202,38 @@ Grave e Atenção viram notificação (Atenção só com a opção ligada); os i
 Atividade com **mostrar informativos** marcado e na exportação. Cada alerta diz o tipo e o que ele
 significa. Uma conexão gera um alerta por processo (os outros endereços ficam na árvore do app).
 
+## Verificar vírus
+
+O Vigia não tem antivírus próprio: quem verifica é o **Microsoft Defender**, pelo `MpCmdRun.exe` que
+vem com o Windows, com a lista de vírus que o Windows Update mantém em dia. O Vigia escolhe o que
+verificar e traduz o resultado.
+
+- **Uma pasta ou um arquivo:** escolha (ou cole o caminho) e clique em **Verificar**. Pastas grandes,
+  como as de jogos, podem levar vários minutos.
+- **Apps vigiados** (o interruptor **Verificar sozinho**, ligado por padrão): só os programas da
+  pasta (`.exe`, `.dll`, scripts…), um por um. Os arquivos de dados ficam de fora: num jogo eles
+  somam centenas de GB (ler tudo deixaria o disco ocupado por horas), enquanto os programas são
+  algumas centenas de MB.
+  - na primeira vez, todos os programas da pasta do app;
+  - de 30 em 30 min, o Vigia confere pelo tamanho e pela data se algum programa é novo ou mudou, e
+    verifica só esses;
+  - um programa que o app abrir de fora da pasta dele (um `.exe` na pasta temporária, por exemplo)
+    é verificado uma vez, e de novo só se mudar;
+  - a cada 30 dias, todos os programas de novo, com a lista de vírus mais nova.
+- As verificações automáticas rodam uma por vez e com o limite de processador do Defender
+  (`-CpuThrottling`). As que você pede vão na frente e sem limite.
+- **O que o Vigia mostra de cada ameaça:** o tipo em português (vírus, programa que rouba senhas,
+  minerador escondido, ferramenta de crack, programa indesejado…), se é **Grave** ou **Atenção**, o
+  que fazer, e se o Defender já isolou o arquivo ou se ele continua no PC. Detecções da inteligência
+  artificial do Defender (`!ml`) ganham uma nota: quase sempre acertam, mas às vezes marcam jogos e
+  programas pouco conhecidos.
+- **Quem decide o que fazer com a ameaça é o Defender**, como sempre (normalmente ele põe o arquivo
+  em quarentena). O Vigia não apaga nem restaura nada: o botão leva pra Segurança do Windows.
+- **Com outro antivírus** (Avast, Kaspersky…), o Windows desliga o Defender. O Vigia mostra quem
+  está protegendo o PC e pede pra verificar por ele.
+- A tela **Início** avisa quando não tem antivírus ativo, quando a lista de vírus tem mais de 7 dias,
+  e quando uma verificação achou algo nos últimos 7 dias.
+
 ## Assistente de IA (MCP)
 
 Com **Configurações → Assistente de IA (MCP)** ligado, um assistente de IA que aceita MCP consulta
@@ -187,12 +252,12 @@ O que o assistente pode fazer:
 | `vigia_alertas`, `vigia_atividade`, `vigia_conexoes` | alertas, o relatório da atividade de rede e as conexões de agora |
 | `vigia_apps`, `vigia_regras` | apps com a situação no firewall, e as regras de bloqueio |
 | `vigia_logs` | o relatório de travamentos e erros do Windows |
-| `vigia_ficha`, `vigia_inicializacao`, `vigia_privacidade`, `vigia_internet`, `vigia_portas`, `vigia_drivers`, `vigia_armazenamento`, `vigia_manutencao` | o que as outras telas mostram (só consulta) |
+| `vigia_ficha`, `vigia_inicializacao`, `vigia_privacidade`, `vigia_internet`, `vigia_portas`, `vigia_drivers`, `vigia_armazenamento`, `vigia_antivirus`, `vigia_manutencao` | o que as outras telas mostram (só consulta) |
 | `vigia_vigiar` | começar a vigiar um app |
 | `vigia_bloquear`, `vigia_desbloquear`, `vigia_parar_de_vigiar`, `vigia_limpar_alertas` | só com o seu **Sim** numa janela do Vigia |
 
-Limpeza, apagar drivers, reparos do Windows (SFC/DISM/CHKDSK), proteção extra, auditoria, remover
-todos os bloqueios e encerrar o Vigia ficam de fora.
+Limpeza, apagar drivers, reparos do Windows (SFC/DISM/CHKDSK), verificar vírus, proteção extra,
+auditoria, remover todos os bloqueios e encerrar o Vigia ficam de fora.
 
 ## Limites
 
@@ -313,6 +378,15 @@ microfone é só do seu usuário (o motor lê o registro dele, não o dos outros
   filtrados. O servidor MCP (`motor/vigia_mcp.py`) roda com o seu usuário, sem admin, só com a
   biblioteca padrão do Python embutido.
 
+- **Verificar vírus:** o motor chama só o `MpCmdRun.exe` da pasta do Windows Defender em
+  `C:\Program Files` (que só administradores alteram), com o caminho como argumento (sem passar por
+  um shell) e o mesmo ambiente limpo dos outros programas. Só aceita caminhos de um disco deste PC.
+  Ao conferir as pastas dos apps vigiados, não segue junções nem links de pasta. O histórico (com os
+  caminhos verificados) fica na pasta só de administradores.
+- **Versão nova:** quem pergunta é o processo do app (sem admin), numa sessão só dele, sem cookies
+  nem cache, pra `api.github.com`. Da resposta só usa o número da versão; o botão abre sempre o
+  mesmo endereço (`github.com/Jhow-X/Watcher/releases/latest`). Nada é baixado nem instalado.
+
 **O que o Vigia não consegue impedir.** Um programa malicioso rodando com o seu usuário pode
 fechar o Vigia, ler a memória da janela (e o token) ou tentar te enganar com um pedido de UAC
 falso. Ele só não consegue liberar nada sem o seu "Sim", nem virar administrador por causa do
@@ -326,6 +400,7 @@ app/                   app de Windows (Electron)
   main.js              processo principal: motor (elevado), janela, bandeja, preferências
   preload.js           a ponte segura entre a página e o app
   build.js             gera dist/Vigia-win32-x64 (copia motor/, web/ e o Python oficial pra dentro)
+  instalador.js        gera dist/Vigia-Setup-x.y.z.exe com o Inno Setup
 motor/                 motor em Python (só biblioteca padrão)
   main.py              ponto de entrada (servidor, elevação, modo navegador)
   vigia/winapi.py      API do Windows via ctypes (processos, conexões, serviços)
@@ -345,6 +420,7 @@ motor/                 motor em Python (só biblioteca padrão)
   vigia/avisos.py      verificações de fundo e avisos do PC (notificações)
   vigia/ficha.py       ficha do PC e as checagens (XMP, slots, Secure Boot…)
   vigia/inicializacao.py  por que o PC demorou pra ligar (log Diagnostics-Performance)
+  vigia/antivirus.py   verificação de vírus com o Microsoft Defender (manual e dos apps vigiados)
   vigia/privacidade.py quem usou câmera, microfone, localização e captura de tela
   vigia/server.py      servidor HTTP local, API e a tela Início
   vigia_mcp.py         servidor MCP (stdio) pra assistentes de IA conversarem com o motor
@@ -352,8 +428,10 @@ web/                   interface (HTML/CSS/JS, sem dependências)
   app.js               apps, atividade, regras, logs, configurações
   ferramentas.js       rede, manutenção, drivers, armazenamento
   pc.js                Início, Ficha do PC, Inicialização, Câmera e microfone
+  antivirus.js         Verificar vírus
 scripts/
-  instalar.bat         instala/atualiza (ou -Desinstalar)
+  vigia.iss            instalador de um clique (Inno Setup), gerado com "npm run instalador"
+  instalar.bat         instala/atualiza a partir do código (ou -Desinstalar)
   vigia-navegador.bat  roda só o motor e abre a interface no navegador (sem Electron)
 ```
 

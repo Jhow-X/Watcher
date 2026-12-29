@@ -27,6 +27,7 @@ const SECOES = {
     kicker: 'Armazenamento',
     espaco: ['Espaço', 'Quanto cada disco tem livre e o que está ocupando.'],
     saude: ['Saúde dos discos', 'O que os próprios discos informam: desgaste, temperatura e erros.'],
+    virus: ['Verificar vírus', 'Pastas e programas verificados pelo Microsoft Defender, o antivírus que já vem no Windows.'],
   },
 };
 
@@ -73,8 +74,9 @@ function aoAbrirPagina(p) {
   }
   if (p === 'drivers' && !F.drv) carregarDrivers();
   if (p === 'armaz') {
-    if (F.aba.armaz === 'espaco') { carregarEspaco(); carregarAnalise(); } else carregarSaude();
-  }  aoAbrirPC(p); // Início, Ficha do PC, Inicialização e Câmera e microfone: pc.js
+    if (F.aba.armaz === 'espaco') { carregarEspaco(); carregarAnalise(); } else if (F.aba.armaz === 'virus') carregarVirus(); else carregarSaude();
+  }
+  aoAbrirPC(p); // Início, Ficha do PC, Inicialização e Câmera e microfone: pc.js
 }
 
 // ------------------------------------------------------------------ pedaços de tela
@@ -893,6 +895,7 @@ function ligarFerramentas() {
   });
   $('#manut-atualizar').onclick = (e) => (F.aba.manut === 'testes' ? carregarManut(e.currentTarget) : carregarEspaco(true, e.currentTarget));
   $('#page-armaz').addEventListener('click', onArmazClick);
+  ligarVirus(); // antivirus.js
   $('#page-armaz').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.pasta) carregarAnalise(e.target.dataset.pasta); });
   $('#page-drivers').addEventListener('click', onDriversClick);
   $('#page-drivers').addEventListener('change', onDriversChange);

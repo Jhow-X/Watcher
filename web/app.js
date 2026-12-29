@@ -1515,6 +1515,8 @@ async function carregarConfig() {
     $('#cfg-medios').setAttribute('aria-disabled', String(!p.notificacoes));
     document.querySelectorAll('[data-aviso]').forEach((b) => b.setAttribute('aria-checked', String(p[b.dataset.aviso] !== false)));
     $('#cfg-mcp').setAttribute('aria-checked', String(!!p.mcp));
+    $('#cfg-atualizar').setAttribute('aria-checked', String(p.verificarAtualizacao !== false));
+    if (NATIVO.atualizacao) NATIVO.atualizacao('ver').then(mostrarAtualizacao).catch(() => {});
     const mcp = NATIVO.mcp ? await NATIVO.mcp().catch(() => null) : null;
     $('#cfg-mcp-como').hidden = !(mcp && p.mcp);
     $('#cfg-mcp-cmd').textContent = mcp ? mcp.comando : '';
@@ -1540,6 +1542,21 @@ async function carregarConfig() {
     ${S.status && S.status.dados ? `<dt>Apps vigiados e log</dt><dd class="mono">${esc(S.status.dados)}</dd>` : ''}
     ${S.status && S.status.dados_erro ? `<dt>Atenção</dt><dd>${esc(S.status.dados_erro)}</dd>` : ''}
     ${info ? `<dt>Preferências do app</dt><dd class="mono">${esc(info.dados)}</dd>` : ''}`;
+}
+
+// Versão nova do Vigia (quem pergunta ao GitHub é o processo principal do app).
+function mostrarAtualizacao(a) {
+  if (!a) return;
+  S.atualizacao = a;
+  const b = $('#nova-versao');
+  b.hidden = !a.nova;
+  if (a.nova) b.innerHTML = `<b>Versão ${esc(a.nova)} disponível</b><small>Clique pra baixar no GitHub</small>`;
+  $('#cfg-versao-txt').textContent = a.verificando ? 'Verificando…'
+    : a.nova ? `Você está na ${a.atual}; a ${a.nova} já saiu.`
+      : a.erro ? `Versão instalada: ${a.atual}. Não deu pra verificar agora (${a.erro}).`
+        : a.verificado ? `Você está na versão mais nova (${a.atual}). Verificado em ${dataHora(a.verificado / 1000)}.`
+          : `Versão instalada: ${a.atual}.`;
+  $('#cfg-versao-baixar').hidden = !a.nova;
 }
 
 async function salvarPrefs(mudanca) {
@@ -1655,6 +1672,13 @@ function ligar() {
     b.onclick = () => salvarPrefs({ [b.dataset.aviso]: b.getAttribute('aria-checked') !== 'true' });
   });
   $('#cfg-mcp').onclick = (e) => salvarPrefs({ mcp: e.currentTarget.getAttribute('aria-checked') !== 'true' });
+  $('#cfg-atualizar').onclick = (e) => salvarPrefs({ verificarAtualizacao: e.currentTarget.getAttribute('aria-checked') !== 'true' });
+  $('#cfg-versao-verificar').onclick = async (e) => {
+    if (!NATIVO || !NATIVO.atualizacao) return;
+    try { mostrarAtualizacao(await ocupado(e.currentTarget, () => NATIVO.atualizacao('verificar'))); } catch (err) { erroToast(err); }
+  };
+  $('#cfg-versao-baixar').onclick = () => NATIVO && NATIVO.atualizacao && NATIVO.atualizacao('abrir');
+  $('#nova-versao').onclick = () => NATIVO && NATIVO.atualizacao && NATIVO.atualizacao('abrir');
   $('#cfg-mcp-copiar').onclick = async () => {
     try { await copiarTexto($('#cfg-mcp-cmd').textContent); toast('Comando copiado.'); } catch (e) { erroToast(e); }
   };
@@ -1708,6 +1732,10 @@ window.addEventListener('hashchange', () => { if (/p=/.test(location.hash)) loca
   try { await carregarStatus(); } catch (e) { if (e.message !== 'sessão') erroToast(e); return; }
   carregarApps();
   atualizarMonitor();
+  if (NATIVO && NATIVO.atualizacao) {
+    NATIVO.atualizacao('ver').then(mostrarAtualizacao).catch(() => {});
+    NATIVO.aoAtualizacao(mostrarAtualizacao);
+  }
   if (NATIVO && NATIVO.aoAbrir) {
     NATIVO.aoAbrir((ir) => { if (ir && ir.page) abrirSecao(ir.page, ir.aba); });
     NATIVO.aoAviso((a) => toast([a.titulo, a.corpo].filter(Boolean).join(': '), a.ir && a.ir.page

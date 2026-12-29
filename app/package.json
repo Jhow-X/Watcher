@@ -1,7 +1,7 @@
 {
   "name": "vigia",
   "productName": "Vigia",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Vigia — firewall de apps para Windows",
   "main": "main.js",
   "license": "Apache-2.0",
@@ -9,7 +9,8 @@
   "scripts": {
     "start": "electron .",
     "dev-leitura": "electron . --sem-admin",
-    "build": "node build.js"
+    "build": "node build.js",
+    "instalador": "node instalador.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",

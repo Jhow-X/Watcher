@@ -35,4 +35,9 @@ contextBridge.exposeInMainWorld('vigiaNative', {
   paginaInicial: () => ipcRenderer.invoke('vigia:pagina-inicial'),
   aoAbrir: (fn) => ipcRenderer.on('vigia:abrir', (_e, ir) => fn(ir)),
   aoAviso: (fn) => ipcRenderer.on('vigia:aviso', (_e, a) => fn(a)),
+  // Versão nova: 'ver', 'verificar' ou 'abrir' (abre a página de download do GitHub no navegador).
+  atualizacao: (acao) => ipcRenderer.invoke('vigia:atualizacao', acao),
+  aoAtualizacao: (fn) => ipcRenderer.on('vigia:atualizacao', (_e, a) => fn(a)),
+  // Abre a Segurança do Windows: 'protecao' ou 'historico'.
+  abrirSeguranca: (qual) => ipcRenderer.send('vigia:seguranca', qual),
 });

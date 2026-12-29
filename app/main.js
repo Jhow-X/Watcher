@@ -54,10 +54,12 @@ const PREFS_PADRAO = {
   fecharParaBandeja: true, notificacoes: true, notificarMedios: true, tema: 'sistema', menuFechado: '',
   // Avisos do PC (notificação do Windows)
   avisoDisco: true, avisoSsd: true, avisoDispositivo: true, avisoInternet: true, avisoDesligamento: true, avisoTarefa: true,
+  avisoVirus: true,
   mcp: false, // deixar assistentes de IA (MCP) consultarem o Vigia
+  verificarAtualizacao: true, versaoAvisada: '', // avisar quando sair uma versão nova (e de qual já avisou)
 };
 const AVISO_PREF = { disco: 'avisoDisco', ssd: 'avisoSsd', dispositivo: 'avisoDispositivo', internet: 'avisoInternet',
-  desligamento: 'avisoDesligamento', tarefa: 'avisoTarefa' };
+  desligamento: 'avisoDesligamento', tarefa: 'avisoTarefa', virus: 'avisoVirus' };
 // Páginas que uma notificação pode abrir
 const PAGINAS = new Set(['inicio', 'apps', 'atividade', 'regras', 'investigar', 'portas', 'conexao', 'logs', 'manut',
   'drivers', 'armaz', 'pc', 'privacidade', 'config']);
@@ -80,6 +82,7 @@ function salvarPrefs(novas) {
   }
   if (!TEMAS[p.tema]) p.tema = PREFS_PADRAO.tema;
   p.menuFechado = p.menuFechado.split(',').filter((g) => /^[a-z]{1,20}$/.test(g)).slice(0, 10).join(',');
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(p.versaoAvisada)) p.versaoAvisada = '';
   prefs = p;
   const tmp = arquivoPrefs() + '.tmp';
   fs.mkdirSync(path.dirname(tmp), { recursive: true });
@@ -340,6 +343,75 @@ async function verNovidades() {
   }
 }
 
+// ------------------------------------------------------------------ versão nova (só avisa)
+
+// O Vigia NÃO baixa nem instala nada sozinho. Uma vez por dia pergunta ao GitHub qual é a última
+// versão publicada e, se for mais nova, avisa e abre a página de download. O link aberto é sempre
+// este endereço fixo, nunca um que veio na resposta. A consulta usa uma sessão só dela, na memória
+// (sem cookies nem cache), e não manda nada do PC além do pedido em si.
+const PAGINA_DOWNLOAD = 'https://github.com/Jhow-X/Watcher/releases/latest';
+const API_VERSAO = 'https://api.github.com/repos/Jhow-X/Watcher/releases/latest';
+const VERSAO_RE = /^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/;
+let atualizacao = { atual: app.getVersion(), nova: null, verificado: 0, erro: null, verificando: false };
+let timerAtualizacao = null;
+
+function maisNova(a, b) {
+  const x = VERSAO_RE.exec(a);
+  const y = VERSAO_RE.exec(b);
+  if (!x || !y) return false;
+  for (let i = 1; i <= 3; i++) {
+    if (Number(x[i]) !== Number(y[i])) return Number(x[i]) > Number(y[i]);
+  }
+  return false;
+}
+
+function enviarAtualizacao() {
+  if (win && !win.webContents.isLoading()) win.webContents.send('vigia:atualizacao', { ...atualizacao });
+}
+
+async function verificarAtualizacao(manual = false) {
+  if (atualizacao.verificando || (!manual && !prefs.verificarAtualizacao)) return { ...atualizacao };
+  atualizacao.verificando = true;
+  enviarAtualizacao();
+  try {
+    const ses = session.fromPartition('vigia-versao', { cache: false });
+    const r = await ses.fetch(API_VERSAO, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Vigia/${app.getVersion()}` },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (r.status === 404) throw new Error('ainda não tem versão publicada');
+    if (!r.ok) throw new Error(`o GitHub respondeu ${r.status}`);
+    const txt = await r.text();
+    if (txt.length > 3000000) throw new Error('resposta inesperada do GitHub');
+    const tag = String((JSON.parse(txt) || {}).tag_name || '');
+    if (!VERSAO_RE.test(tag)) throw new Error('a versão publicada não tem um número reconhecível');
+    const ultima = tag.replace(/^v/, '');
+    atualizacao = { ...atualizacao, nova: maisNova(ultima, app.getVersion()) ? ultima : null, erro: null, verificado: Date.now() };
+    if (atualizacao.nova && prefs.versaoAvisada !== atualizacao.nova && prefs.verificarAtualizacao && !CAPTURA) {
+      salvarPrefs({ versaoAvisada: atualizacao.nova });
+      notificar(`Saiu a versão ${atualizacao.nova} do Vigia`,
+        'Clique pra abrir a página de download no GitHub. O Vigia não se atualiza sozinho.',
+        () => shell.openExternal(PAGINA_DOWNLOAD));
+    }
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    const erro = e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'o GitHub não respondeu'
+      : /net::ERR/.test(msg) ? 'sem internet ou o GitHub não respondeu'
+        : e instanceof SyntaxError ? 'resposta inesperada do GitHub' : msg.slice(0, 120);
+    atualizacao = { ...atualizacao, erro };
+  } finally {
+    atualizacao.verificando = false;
+    enviarAtualizacao();
+  }
+  return { ...atualizacao };
+}
+
+function agendarAtualizacao() {
+  if (timerAtualizacao || CAPTURA) return;
+  setTimeout(() => verificarAtualizacao(), 60 * 1000);
+  timerAtualizacao = setInterval(() => verificarAtualizacao(), 24 * 3600 * 1000);
+}
+
 // ------------------------------------------------------------------ janela e bandeja
 
 function carregando(msg) {
@@ -455,7 +527,7 @@ function criarBandeja() {
 function notificar(titulo, corpo, ir) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title: titulo, body: corpo, icon: ICON });
-  n.on('click', () => mostrar(ir));
+  n.on('click', () => (typeof ir === 'function' ? ir() : mostrar(ir)));
   n.show();
 }
 
@@ -464,6 +536,9 @@ function atalhoMenuIniciar() {
   // Só quando instalado (instalar.ps1 copia pra C:\Program Files\Vigia).
   const instalado = path.join(process.env.ProgramW6432 || process.env.ProgramFiles || 'C:\\Program Files', 'Vigia').toLowerCase();
   if (!app.isPackaged || CAPTURA || !process.execPath.toLowerCase().startsWith(instalado + path.sep)) return;
+  // Instalado pelo Vigia-Setup: o atalho de todos os usuários já tem o AppUserModelID.
+  const comum = path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Vigia.lnk');
+  if (fs.existsSync(comum)) return;
   try {
     const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Vigia.lnk');
     shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', {
@@ -480,14 +555,16 @@ const daPagina = (e) => {
   return !!origin && url.startsWith(origin + '/');
 };
 
+const ESCOLHER = {
+  arquivo: ['Escolha o executável do app', 'openFile', [{ name: 'Programas', extensions: ['exe'] }]],
+  pasta: ['Escolha a pasta do app', 'openDirectory', []],
+  'virus-arquivo': ['Escolha o arquivo pra verificar', 'openFile', []],
+  'virus-pasta': ['Escolha a pasta pra verificar', 'openDirectory', []],
+};
 ipcMain.handle('vigia:escolher', async (e, modo) => {
   if (!daPagina(e)) return null;
-  const pasta = modo === 'pasta';
-  const r = await dialog.showOpenDialog(win, {
-    title: pasta ? 'Escolha a pasta do app' : 'Escolha o executável do app',
-    properties: [pasta ? 'openDirectory' : 'openFile'],
-    filters: pasta ? [] : [{ name: 'Programas', extensions: ['exe'] }],
-  });
+  const [title, prop, filters] = Object.hasOwn(ESCOLHER, modo) ? ESCOLHER[modo] : ESCOLHER.arquivo;
+  const r = await dialog.showOpenDialog(win, { title, properties: [prop], filters });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('vigia:visivel', (e) => daPagina(e) && !!win && win.isVisible() && win.isFocused());
@@ -509,9 +586,23 @@ ipcMain.handle('vigia:prefs', (e) => (daPagina(e) ? prefs : null));
 ipcMain.handle('vigia:prefs-salvar', (e, novas) => {
   if (!daPagina(e)) return null;
   const mcpAntes = prefs.mcp;
+  const atuAntes = prefs.verificarAtualizacao;
   const p = salvarPrefs(novas);
   if (p.mcp !== mcpAntes) atualizarMcp();
+  if (p.verificarAtualizacao && !atuAntes) verificarAtualizacao();
   return p;
+});
+// Versão nova: 'ver', 'verificar' ou 'abrir' (a página de download, sempre o mesmo endereço).
+ipcMain.handle('vigia:atualizacao', async (e, acao) => {
+  if (!daPagina(e)) return null;
+  if (acao === 'verificar') return verificarAtualizacao(true);
+  if (acao === 'abrir') shell.openExternal(PAGINA_DOWNLOAD);
+  return { ...atualizacao };
+});
+// Segurança do Windows: só estas duas telas.
+const TELAS_SEGURANCA = { protecao: 'windowsdefender://threat/', historico: 'windowsdefender://history/' };
+ipcMain.on('vigia:seguranca', (e, qual) => {
+  if (daPagina(e) && Object.hasOwn(TELAS_SEGURANCA, qual)) shell.openExternal(TELAS_SEGURANCA[qual]);
 });
 ipcMain.handle('vigia:mcp', (e) => (daPagina(e) ? infoMcp() : null));
 ipcMain.handle('vigia:admin', (e) => (daPagina(e) ? reiniciarComoAdmin() : null));
@@ -598,6 +689,7 @@ app.whenReady().then(async () => {
   const url = await iniciarMotor();
   if (!url) { sair(); return; }
   if (win) await win.loadURL(url); // fechou a janela enquanto o motor abria: fica só na bandeja
+  agendarAtualizacao();
   if (CAPTURA) capturarESair();
 });
 

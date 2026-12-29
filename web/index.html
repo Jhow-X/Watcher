@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/ferramentas.js" defer></script>
 <script src="/pc.js" defer></script>
+<script src="/antivirus.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -135,6 +136,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M7 12h2.5l1.5-3 2 6 1.5-3H17"/></svg>
             <span>Saúde dos discos</span>
           </button>
+          <button data-page="armaz" data-aba="virus" title="Verificar vírus com o Microsoft Defender">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 4.5 6v5.6c0 4.4 3.1 8.2 7.5 9.2 4.4-1 7.5-4.8 7.5-9.2V6L12 3.2Z"/><path d="m8.8 12.3 2.3 2.3 4.2-4.6"/></svg>
+            <span>Verificar vírus</span><em id="nav-n-virus" class="badge" hidden></em>
+          </button>
         </div>
       </div>
     </nav>
@@ -143,6 +148,7 @@
       <div id="estado" class="estado" aria-live="polite">
         <div class="estado-t"><i class="dot"></i><b>Conectando…</b></div>
       </div>
+      <button id="nova-versao" class="nova-versao" hidden></button>
       <nav class="nav" aria-label="Configurações">
         <button data-page="config" title="Configurações (Ctrl+,)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
@@ -506,6 +512,7 @@
         </div>
       </div>
       <div class="aba-painel" data-painel="saude" hidden><div id="armaz-saude"></div></div>
+      <div class="aba-painel" data-painel="virus" hidden><div id="armaz-virus"></div></div>
     </section>
 
     <section id="page-config" class="page" aria-labelledby="t-config">
@@ -564,6 +571,10 @@
           <button class="switch" role="switch" data-aviso="avisoDesligamento" aria-checked="true" aria-label="Desligamento repentino"></button>
         </div>
         <div class="cfg-linha">
+          <span><b>Vírus encontrado</b><small>Quando o Microsoft Defender acha uma ameaça numa verificação do Vigia.</small></span>
+          <button class="switch" role="switch" data-aviso="avisoVirus" aria-checked="true" aria-label="Vírus encontrado"></button>
+        </div>
+        <div class="cfg-linha">
           <span><b>Teste do Windows terminou</b><small>Quando um SFC, DISM ou CHKDSK acaba.</small></span>
           <button class="switch" role="switch" data-aviso="avisoTarefa" aria-checked="true" aria-label="Teste terminou"></button>
         </div>
@@ -583,6 +594,20 @@
           <p class="txt">Pra conectar, cadastre no assistente um servidor MCP do tipo stdio com este comando:</p>
           <div class="cmd" id="cfg-mcp-cmd"></div>
           <div class="linha-btn"><button id="cfg-mcp-copiar" class="btn ghost sm">Copiar comando</button></div>
+        </div>
+      </div>
+
+      <div class="bloco cfg so-app">
+        <h2>Versão nova do Vigia</h2>
+        <p class="txt">O Vigia não se atualiza sozinho. Uma vez por dia ele pergunta ao GitHub qual é a versão mais nova
+          (nada do seu PC é enviado) e, se tiver uma, avisa e abre a página pra você baixar o instalador.</p>
+        <div class="cfg-linha">
+          <span><b>Avisar quando sair uma versão nova</b><small id="cfg-versao-txt"></small></span>
+          <button class="switch" role="switch" id="cfg-atualizar" aria-checked="true" aria-label="Avisar quando sair uma versão nova"></button>
+        </div>
+        <div class="linha-btn">
+          <button id="cfg-versao-verificar" class="btn ghost sm">Verificar agora</button>
+          <button id="cfg-versao-baixar" class="btn primary sm" hidden>Abrir a página de download</button>
         </div>
       </div>
 
